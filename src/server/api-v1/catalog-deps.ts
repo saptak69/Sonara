@@ -1,0 +1,46 @@
+import type { Track } from "../../lib/types.ts";
+import { legacySourcesEnabled } from "../../lib/music/providers.ts";
+import type { CatalogDeps, Lyrics } from "./catalog.ts";
+
+/**
+ * Real services for the catalog handlers. Imports are lazy so the pure handlers
+ * (and their tests) load without the server-function stack. These call the
+ * extracted plain functions, never the HTTP server-function wrappers.
+ */
+export const catalogDeps: CatalogDeps = {
+  async search(q, limit) {
+    const { searchCatalogTracksServerFn } = await import("../../lib/music/catalog.ts");
+    return searchCatalogTracksServerFn({ data: { query: q, limit } });
+  },
+  async suggest(q) {
+    const { fetchSearchSuggestionsServerFn } = await import("../../lib/suggestions-api.ts");
+    return fetchSearchSuggestionsServerFn({ data: { query: q } });
+  },
+  async track(id) {
+    const { fetchTrack } = await import("../../lib/music-api.ts");
+    return fetchTrack(id);
+  },
+  async trending(limit, genre) {
+    const { getIndependentTrendingServerFn } = await import("../../lib/music/catalog.ts");
+    return getIndependentTrendingServerFn({ data: { limit, genre } });
+  },
+  legacyEnabled() {
+    return legacySourcesEnabled();
+  },
+  async legacyTrending(limit) {
+    const { getSaavnTrendingServerFn } = await import("../../lib/saavn-api.ts");
+    return (await getSaavnTrendingServerFn({ data: { limit } })) as Track[];
+  },
+  async resolveFull(title, artist) {
+    const { resolveFullTrackStreamServerFn } = await import("../../lib/saavn-api.ts");
+    return resolveFullTrackStreamServerFn({ data: { title, artist } });
+  },
+  async radio(input) {
+    const { getSongRadioServerFn } = await import("../../lib/music/catalog.ts");
+    return getSongRadioServerFn({ data: input });
+  },
+  async lyrics(title, artist, duration) {
+    const { fetchLyricsServerFn } = await import("../../lib/music-api.ts");
+    return (await fetchLyricsServerFn({ data: { title, artist, duration } })) as Lyrics | null;
+  },
+};

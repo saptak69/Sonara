@@ -31,7 +31,15 @@ import { Route as PlaylistIdRouteImport } from './routes/playlist.$id'
 import { Route as TrackIdRouteImport } from './routes/track.$id'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiStorageUploadRouteImport } from './routes/api/storage/upload'
+import { Route as ApiV1ExploreRouteImport } from './routes/api/v1/explore'
+import { Route as ApiV1HomeRouteImport } from './routes/api/v1/home'
+import { Route as ApiV1LyricsRouteImport } from './routes/api/v1/lyrics'
 import { Route as ApiV1MeRouteImport } from './routes/api/v1/me'
+import { Route as ApiV1RadioRouteImport } from './routes/api/v1/radio'
+import { Route as ApiV1SearchRouteImport } from './routes/api/v1/search'
+import { Route as ApiV1SuggestRouteImport } from './routes/api/v1/suggest'
+import { Route as ApiV1StreamIdRouteImport } from './routes/api/v1/stream.$id'
+import { Route as ApiV1TrackIdRouteImport } from './routes/api/v1/track.$id'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -143,9 +151,49 @@ const ApiStorageUploadRoute = ApiStorageUploadRouteImport.update({
   path: '/api/storage/upload',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiV1ExploreRoute = ApiV1ExploreRouteImport.update({
+  id: '/api/v1/explore',
+  path: '/api/v1/explore',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiV1HomeRoute = ApiV1HomeRouteImport.update({
+  id: '/api/v1/home',
+  path: '/api/v1/home',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiV1LyricsRoute = ApiV1LyricsRouteImport.update({
+  id: '/api/v1/lyrics',
+  path: '/api/v1/lyrics',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiV1MeRoute = ApiV1MeRouteImport.update({
   id: '/api/v1/me',
   path: '/api/v1/me',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiV1RadioRoute = ApiV1RadioRouteImport.update({
+  id: '/api/v1/radio',
+  path: '/api/v1/radio',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiV1SearchRoute = ApiV1SearchRouteImport.update({
+  id: '/api/v1/search',
+  path: '/api/v1/search',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiV1SuggestRoute = ApiV1SuggestRouteImport.update({
+  id: '/api/v1/suggest',
+  path: '/api/v1/suggest',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiV1StreamIdRoute = ApiV1StreamIdRouteImport.update({
+  id: '/api/v1/stream/$id',
+  path: '/api/v1/stream/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiV1TrackIdRoute = ApiV1TrackIdRouteImport.update({
+  id: '/api/v1/track/$id',
+  path: '/api/v1/track/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
 
@@ -172,7 +220,15 @@ export interface FileRoutesByFullPath {
   '/track/$id': typeof TrackIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/storage/upload': typeof ApiStorageUploadRoute
+  '/api/v1/explore': typeof ApiV1ExploreRoute
+  '/api/v1/home': typeof ApiV1HomeRoute
+  '/api/v1/lyrics': typeof ApiV1LyricsRoute
   '/api/v1/me': typeof ApiV1MeRoute
+  '/api/v1/radio': typeof ApiV1RadioRoute
+  '/api/v1/search': typeof ApiV1SearchRoute
+  '/api/v1/suggest': typeof ApiV1SuggestRoute
+  '/api/v1/stream/$id': typeof ApiV1StreamIdRoute
+  '/api/v1/track/$id': typeof ApiV1TrackIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -197,7 +253,15 @@ export interface FileRoutesByTo {
   '/track/$id': typeof TrackIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/storage/upload': typeof ApiStorageUploadRoute
+  '/api/v1/explore': typeof ApiV1ExploreRoute
+  '/api/v1/home': typeof ApiV1HomeRoute
+  '/api/v1/lyrics': typeof ApiV1LyricsRoute
   '/api/v1/me': typeof ApiV1MeRoute
+  '/api/v1/radio': typeof ApiV1RadioRoute
+  '/api/v1/search': typeof ApiV1SearchRoute
+  '/api/v1/suggest': typeof ApiV1SuggestRoute
+  '/api/v1/stream/$id': typeof ApiV1StreamIdRoute
+  '/api/v1/track/$id': typeof ApiV1TrackIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -223,7 +287,15 @@ export interface FileRoutesById {
   '/track/$id': typeof TrackIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/storage/upload': typeof ApiStorageUploadRoute
+  '/api/v1/explore': typeof ApiV1ExploreRoute
+  '/api/v1/home': typeof ApiV1HomeRoute
+  '/api/v1/lyrics': typeof ApiV1LyricsRoute
   '/api/v1/me': typeof ApiV1MeRoute
+  '/api/v1/radio': typeof ApiV1RadioRoute
+  '/api/v1/search': typeof ApiV1SearchRoute
+  '/api/v1/suggest': typeof ApiV1SuggestRoute
+  '/api/v1/stream/$id': typeof ApiV1StreamIdRoute
+  '/api/v1/track/$id': typeof ApiV1TrackIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -250,7 +322,15 @@ export interface FileRouteTypes {
     | '/track/$id'
     | '/api/auth/$'
     | '/api/storage/upload'
+    | '/api/v1/explore'
+    | '/api/v1/home'
+    | '/api/v1/lyrics'
     | '/api/v1/me'
+    | '/api/v1/radio'
+    | '/api/v1/search'
+    | '/api/v1/suggest'
+    | '/api/v1/stream/$id'
+    | '/api/v1/track/$id'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -275,7 +355,15 @@ export interface FileRouteTypes {
     | '/track/$id'
     | '/api/auth/$'
     | '/api/storage/upload'
+    | '/api/v1/explore'
+    | '/api/v1/home'
+    | '/api/v1/lyrics'
     | '/api/v1/me'
+    | '/api/v1/radio'
+    | '/api/v1/search'
+    | '/api/v1/suggest'
+    | '/api/v1/stream/$id'
+    | '/api/v1/track/$id'
   id:
     | '__root__'
     | '/'
@@ -300,7 +388,15 @@ export interface FileRouteTypes {
     | '/track/$id'
     | '/api/auth/$'
     | '/api/storage/upload'
+    | '/api/v1/explore'
+    | '/api/v1/home'
+    | '/api/v1/lyrics'
     | '/api/v1/me'
+    | '/api/v1/radio'
+    | '/api/v1/search'
+    | '/api/v1/suggest'
+    | '/api/v1/stream/$id'
+    | '/api/v1/track/$id'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -326,7 +422,15 @@ export interface RootRouteChildren {
   TrackIdRoute: typeof TrackIdRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiStorageUploadRoute: typeof ApiStorageUploadRoute
+  ApiV1ExploreRoute: typeof ApiV1ExploreRoute
+  ApiV1HomeRoute: typeof ApiV1HomeRoute
+  ApiV1LyricsRoute: typeof ApiV1LyricsRoute
   ApiV1MeRoute: typeof ApiV1MeRoute
+  ApiV1RadioRoute: typeof ApiV1RadioRoute
+  ApiV1SearchRoute: typeof ApiV1SearchRoute
+  ApiV1SuggestRoute: typeof ApiV1SuggestRoute
+  ApiV1StreamIdRoute: typeof ApiV1StreamIdRoute
+  ApiV1TrackIdRoute: typeof ApiV1TrackIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -485,11 +589,67 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiStorageUploadRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/v1/explore': {
+      id: '/api/v1/explore'
+      path: '/api/v1/explore'
+      fullPath: '/api/v1/explore'
+      preLoaderRoute: typeof ApiV1ExploreRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/home': {
+      id: '/api/v1/home'
+      path: '/api/v1/home'
+      fullPath: '/api/v1/home'
+      preLoaderRoute: typeof ApiV1HomeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/lyrics': {
+      id: '/api/v1/lyrics'
+      path: '/api/v1/lyrics'
+      fullPath: '/api/v1/lyrics'
+      preLoaderRoute: typeof ApiV1LyricsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/v1/me': {
       id: '/api/v1/me'
       path: '/api/v1/me'
       fullPath: '/api/v1/me'
       preLoaderRoute: typeof ApiV1MeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/radio': {
+      id: '/api/v1/radio'
+      path: '/api/v1/radio'
+      fullPath: '/api/v1/radio'
+      preLoaderRoute: typeof ApiV1RadioRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/search': {
+      id: '/api/v1/search'
+      path: '/api/v1/search'
+      fullPath: '/api/v1/search'
+      preLoaderRoute: typeof ApiV1SearchRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/suggest': {
+      id: '/api/v1/suggest'
+      path: '/api/v1/suggest'
+      fullPath: '/api/v1/suggest'
+      preLoaderRoute: typeof ApiV1SuggestRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/stream/$id': {
+      id: '/api/v1/stream/$id'
+      path: '/api/v1/stream/$id'
+      fullPath: '/api/v1/stream/$id'
+      preLoaderRoute: typeof ApiV1StreamIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/track/$id': {
+      id: '/api/v1/track/$id'
+      path: '/api/v1/track/$id'
+      fullPath: '/api/v1/track/$id'
+      preLoaderRoute: typeof ApiV1TrackIdRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -518,7 +678,15 @@ const rootRouteChildren: RootRouteChildren = {
   TrackIdRoute: TrackIdRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiStorageUploadRoute: ApiStorageUploadRoute,
+  ApiV1ExploreRoute: ApiV1ExploreRoute,
+  ApiV1HomeRoute: ApiV1HomeRoute,
+  ApiV1LyricsRoute: ApiV1LyricsRoute,
   ApiV1MeRoute: ApiV1MeRoute,
+  ApiV1RadioRoute: ApiV1RadioRoute,
+  ApiV1SearchRoute: ApiV1SearchRoute,
+  ApiV1SuggestRoute: ApiV1SuggestRoute,
+  ApiV1StreamIdRoute: ApiV1StreamIdRoute,
+  ApiV1TrackIdRoute: ApiV1TrackIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
