@@ -14,7 +14,7 @@ export class UnauthorizedError extends Error {
   }
 }
 
-export type VerifiedUser = { id: string; email: string | null; name: string | null };
+export type VerifiedUser = { id: string; email: string | null; name: string | null; image: string | null };
 
 export async function getSessionUser(bearerToken?: string): Promise<VerifiedUser | null> {
   const request = getRequest();
@@ -32,6 +32,7 @@ export async function getSessionUser(bearerToken?: string): Promise<VerifiedUser
     id: session.user.id,
     email: session.user.email ?? null,
     name: session.user.name ?? null,
+    image: session.user.image ?? null,
   };
 }
 
