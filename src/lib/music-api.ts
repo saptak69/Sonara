@@ -13,6 +13,14 @@ import {
   getSaavnTrendingServerFn,
   getSaavnTopPlaylistsServerFn,
 } from "./saavn-api";
+import {
+  getItunesAlbumServerFn,
+  getItunesArtistAlbumsServerFn,
+  getItunesArtistServerFn,
+  getItunesArtistTracksServerFn,
+  searchItunesAlbumsServerFn,
+  searchItunesArtistsServerFn,
+} from "./itunes-api";
 import { getSoundCloudTrackServerFn } from "./soundcloud-api";
 import { getDatabaseTrendingServerFn } from "./library-service";
 import { createServerFn } from "@tanstack/react-start";
@@ -595,10 +603,12 @@ export async function searchAlbums(query: string, limit = 16): Promise<Playlist[
   if (!cleanQ) return FEATURED_ALBUMS.slice(0, limit);
 
   try {
-    const [saavnRes, artistsRes] = await Promise.allSettled([
+    const [saavnRes, artistsRes, itunesRes] = await Promise.allSettled([
       searchSaavnAlbumsServerFn({ data: { query: cleanQ, limit } }),
       searchSaavnArtistsServerFn({ data: { query: cleanQ, limit: 3 } }),
+      searchItunesAlbumsServerFn({ data: { query: cleanQ, limit } }),
     ]);
+    const itunesAlbums = itunesRes.status === "fulfilled" && itunesRes.value ? itunesRes.value : [];
 
     const directAlbums =
       saavnRes.status === "fulfilled" && saavnRes.value ? saavnRes.value : [];
@@ -629,7 +639,7 @@ export async function searchAlbums(query: string, limit = 16): Promise<Playlist[
         (a.owner && a.owner.toLowerCase().includes(qLower)),
     );
 
-    const merged = [...artistAlbums, ...directAlbums, ...curatedMatches];
+    const merged = [...itunesAlbums, ...artistAlbums, ...directAlbums, ...curatedMatches];
     const seen = new Set<string>();
     const deduped: Playlist[] = [];
 
@@ -650,15 +660,29 @@ export async function searchAlbums(query: string, limit = 16): Promise<Playlist[
 }
 
 export async function searchArtists(query: string, limit = 12): Promise<Artist[]> {
-  try {
-    const saavnArtists = await searchSaavnArtistsServerFn({ data: { query, limit } });
-    return (saavnArtists ?? []).slice(0, limit);
-  } catch {
-    return [];
+  const [itunes, saavn] = await Promise.allSettled([
+    searchItunesArtistsServerFn({ data: { query, limit } }),
+    searchSaavnArtistsServerFn({ data: { query, limit } }),
+  ]);
+  const merged = [
+    ...(itunes.status === "fulfilled" ? itunes.value ?? [] : []),
+    ...(saavn.status === "fulfilled" ? saavn.value ?? [] : []),
+  ];
+  const seen = new Set<string>();
+  const out: Artist[] = [];
+  for (const a of merged) {
+    const key = a.name.toLowerCase().replace(/[^\w]/g, "");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(a);
   }
+  return out.slice(0, limit);
 }
 
 export async function fetchPlaylist(id: string): Promise<Playlist | null> {
+  if (id.startsWith("itunes_album_")) {
+    return getItunesAlbumServerFn({ data: { id } });
+  }
   if (id.startsWith("saavn_album_")) {
     return getSaavnAlbumServerFn({ data: { id } });
   }
@@ -671,6 +695,9 @@ export async function fetchPlaylist(id: string): Promise<Playlist | null> {
 }
 
 export async function fetchArtistAlbums(id: string, limit = 20): Promise<Playlist[]> {
+  if (id.startsWith("itunes_artist_")) {
+    return getItunesArtistAlbumsServerFn({ data: { id, limit } });
+  }
   if (id.startsWith("saavn_artist_")) {
     return getSaavnArtistAlbumsServerFn({ data: { id, limit } });
   }
@@ -678,6 +705,9 @@ export async function fetchArtistAlbums(id: string, limit = 20): Promise<Playlis
 }
 
 export async function fetchArtist(id: string): Promise<Artist | null> {
+  if (id.startsWith("itunes_artist_")) {
+    return getItunesArtistServerFn({ data: { id } });
+  }
   if (id.startsWith("saavn_artist_")) {
     return getSaavnArtistServerFn({ data: { id } });
   }
@@ -685,6 +715,9 @@ export async function fetchArtist(id: string): Promise<Artist | null> {
 }
 
 export async function fetchArtistTracks(id: string, limit = 40): Promise<Track[]> {
+  if (id.startsWith("itunes_artist_")) {
+    return getItunesArtistTracksServerFn({ data: { id, limit } });
+  }
   if (id.startsWith("saavn_artist_")) {
     return getSaavnArtistTracksServerFn({ data: { id, limit } });
   }

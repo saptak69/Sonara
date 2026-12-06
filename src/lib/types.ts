@@ -33,6 +33,8 @@ export type Playlist = {
   artworkLg: string | null;
   trackCount: number;
   isAlbum: boolean;
+  /** Release year, when the catalogue knows it. */
+  year?: number;
   owner?: string;
   ownerId?: string;
   tracks?: Track[];

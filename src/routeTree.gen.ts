@@ -49,6 +49,7 @@ import { Route as ApiV1AlbumIdRouteImport } from './routes/api/v1/album.$id'
 import { Route as ApiV1ArtistIdRouteImport } from './routes/api/v1/artist.$id'
 import { Route as ApiV1LibraryLikeRouteImport } from './routes/api/v1/library.like'
 import { Route as ApiV1PlaylistsIdRouteImport } from './routes/api/v1/playlists.$id'
+import { Route as ApiV1SearchAllRouteImport } from './routes/api/v1/search.all'
 import { Route as ApiV1StreamIdRouteImport } from './routes/api/v1/stream.$id'
 import { Route as ApiV1TrackIdRouteImport } from './routes/api/v1/track.$id'
 import { Route as ApiV1PlaylistsIdTracksRouteImport } from './routes/api/v1/playlists.$id.tracks'
@@ -253,6 +254,11 @@ const ApiV1PlaylistsIdRoute = ApiV1PlaylistsIdRouteImport.update({
   path: '/$id',
   getParentRoute: () => ApiV1PlaylistsRoute,
 } as any)
+const ApiV1SearchAllRoute = ApiV1SearchAllRouteImport.update({
+  id: '/all',
+  path: '/all',
+  getParentRoute: () => ApiV1SearchRoute,
+} as any)
 const ApiV1StreamIdRoute = ApiV1StreamIdRouteImport.update({
   id: '/api/v1/stream/$id',
   path: '/api/v1/stream/$id',
@@ -300,7 +306,7 @@ export interface FileRoutesByFullPath {
   '/api/v1/me': typeof ApiV1MeRoute
   '/api/v1/playlists': typeof ApiV1PlaylistsRouteWithChildren
   '/api/v1/radio': typeof ApiV1RadioRoute
-  '/api/v1/search': typeof ApiV1SearchRoute
+  '/api/v1/search': typeof ApiV1SearchRouteWithChildren
   '/api/v1/settings': typeof ApiV1SettingsRoute
   '/api/v1/stations': typeof ApiV1StationsRoute
   '/api/v1/suggest': typeof ApiV1SuggestRoute
@@ -310,6 +316,7 @@ export interface FileRoutesByFullPath {
   '/api/v1/artist/$id': typeof ApiV1ArtistIdRoute
   '/api/v1/library/like': typeof ApiV1LibraryLikeRoute
   '/api/v1/playlists/$id': typeof ApiV1PlaylistsIdRouteWithChildren
+  '/api/v1/search/all': typeof ApiV1SearchAllRoute
   '/api/v1/stream/$id': typeof ApiV1StreamIdRoute
   '/api/v1/track/$id': typeof ApiV1TrackIdRoute
   '/api/v1/playlists/$id/tracks': typeof ApiV1PlaylistsIdTracksRoute
@@ -345,7 +352,7 @@ export interface FileRoutesByTo {
   '/api/v1/me': typeof ApiV1MeRoute
   '/api/v1/playlists': typeof ApiV1PlaylistsRouteWithChildren
   '/api/v1/radio': typeof ApiV1RadioRoute
-  '/api/v1/search': typeof ApiV1SearchRoute
+  '/api/v1/search': typeof ApiV1SearchRouteWithChildren
   '/api/v1/settings': typeof ApiV1SettingsRoute
   '/api/v1/stations': typeof ApiV1StationsRoute
   '/api/v1/suggest': typeof ApiV1SuggestRoute
@@ -355,6 +362,7 @@ export interface FileRoutesByTo {
   '/api/v1/artist/$id': typeof ApiV1ArtistIdRoute
   '/api/v1/library/like': typeof ApiV1LibraryLikeRoute
   '/api/v1/playlists/$id': typeof ApiV1PlaylistsIdRouteWithChildren
+  '/api/v1/search/all': typeof ApiV1SearchAllRoute
   '/api/v1/stream/$id': typeof ApiV1StreamIdRoute
   '/api/v1/track/$id': typeof ApiV1TrackIdRoute
   '/api/v1/playlists/$id/tracks': typeof ApiV1PlaylistsIdTracksRoute
@@ -391,7 +399,7 @@ export interface FileRoutesById {
   '/api/v1/me': typeof ApiV1MeRoute
   '/api/v1/playlists': typeof ApiV1PlaylistsRouteWithChildren
   '/api/v1/radio': typeof ApiV1RadioRoute
-  '/api/v1/search': typeof ApiV1SearchRoute
+  '/api/v1/search': typeof ApiV1SearchRouteWithChildren
   '/api/v1/settings': typeof ApiV1SettingsRoute
   '/api/v1/stations': typeof ApiV1StationsRoute
   '/api/v1/suggest': typeof ApiV1SuggestRoute
@@ -401,6 +409,7 @@ export interface FileRoutesById {
   '/api/v1/artist/$id': typeof ApiV1ArtistIdRoute
   '/api/v1/library/like': typeof ApiV1LibraryLikeRoute
   '/api/v1/playlists/$id': typeof ApiV1PlaylistsIdRouteWithChildren
+  '/api/v1/search/all': typeof ApiV1SearchAllRoute
   '/api/v1/stream/$id': typeof ApiV1StreamIdRoute
   '/api/v1/track/$id': typeof ApiV1TrackIdRoute
   '/api/v1/playlists/$id/tracks': typeof ApiV1PlaylistsIdTracksRoute
@@ -448,6 +457,7 @@ export interface FileRouteTypes {
     | '/api/v1/artist/$id'
     | '/api/v1/library/like'
     | '/api/v1/playlists/$id'
+    | '/api/v1/search/all'
     | '/api/v1/stream/$id'
     | '/api/v1/track/$id'
     | '/api/v1/playlists/$id/tracks'
@@ -493,6 +503,7 @@ export interface FileRouteTypes {
     | '/api/v1/artist/$id'
     | '/api/v1/library/like'
     | '/api/v1/playlists/$id'
+    | '/api/v1/search/all'
     | '/api/v1/stream/$id'
     | '/api/v1/track/$id'
     | '/api/v1/playlists/$id/tracks'
@@ -538,6 +549,7 @@ export interface FileRouteTypes {
     | '/api/v1/artist/$id'
     | '/api/v1/library/like'
     | '/api/v1/playlists/$id'
+    | '/api/v1/search/all'
     | '/api/v1/stream/$id'
     | '/api/v1/track/$id'
     | '/api/v1/playlists/$id/tracks'
@@ -574,7 +586,7 @@ export interface RootRouteChildren {
   ApiV1MeRoute: typeof ApiV1MeRoute
   ApiV1PlaylistsRoute: typeof ApiV1PlaylistsRouteWithChildren
   ApiV1RadioRoute: typeof ApiV1RadioRoute
-  ApiV1SearchRoute: typeof ApiV1SearchRoute
+  ApiV1SearchRoute: typeof ApiV1SearchRouteWithChildren
   ApiV1SettingsRoute: typeof ApiV1SettingsRoute
   ApiV1StationsRoute: typeof ApiV1StationsRoute
   ApiV1SuggestRoute: typeof ApiV1SuggestRoute
@@ -868,6 +880,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiV1PlaylistsIdRouteImport
       parentRoute: typeof ApiV1PlaylistsRoute
     }
+    '/api/v1/search/all': {
+      id: '/api/v1/search/all'
+      path: '/all'
+      fullPath: '/api/v1/search/all'
+      preLoaderRoute: typeof ApiV1SearchAllRouteImport
+      parentRoute: typeof ApiV1SearchRoute
+    }
     '/api/v1/stream/$id': {
       id: '/api/v1/stream/$id'
       path: '/api/v1/stream/$id'
@@ -927,6 +946,18 @@ const ApiV1PlaylistsRouteWithChildren = ApiV1PlaylistsRoute._addFileChildren(
   ApiV1PlaylistsRouteChildren,
 )
 
+interface ApiV1SearchRouteChildren {
+  ApiV1SearchAllRoute: typeof ApiV1SearchAllRoute
+}
+
+const ApiV1SearchRouteChildren: ApiV1SearchRouteChildren = {
+  ApiV1SearchAllRoute: ApiV1SearchAllRoute,
+}
+
+const ApiV1SearchRouteWithChildren = ApiV1SearchRoute._addFileChildren(
+  ApiV1SearchRouteChildren,
+)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AboutRoute: AboutRoute,
@@ -958,7 +989,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiV1MeRoute: ApiV1MeRoute,
   ApiV1PlaylistsRoute: ApiV1PlaylistsRouteWithChildren,
   ApiV1RadioRoute: ApiV1RadioRoute,
-  ApiV1SearchRoute: ApiV1SearchRoute,
+  ApiV1SearchRoute: ApiV1SearchRouteWithChildren,
   ApiV1SettingsRoute: ApiV1SettingsRoute,
   ApiV1StationsRoute: ApiV1StationsRoute,
   ApiV1SuggestRoute: ApiV1SuggestRoute,
