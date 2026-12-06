@@ -28,3 +28,6 @@ export async function guardedRoute(
     throw e;
   }
 }
+
+/** One 120/min bucket per client, shared by every /api/v1 route that uses it. */
+export const sharedLimiter = createRouteLimiter();

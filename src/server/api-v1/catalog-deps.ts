@@ -5,7 +5,10 @@ import type { CatalogDeps, Lyrics } from "./catalog.ts";
 /**
  * Real services for the catalog handlers. Imports are lazy so the pure handlers
  * (and their tests) load without the server-function stack. These call the
- * extracted plain functions, never the HTTP server-function wrappers.
+ * existing createServerFn wrappers directly in-process (on the server this runs
+ * the handler without any HTTP hop; verified against the dev server). Plain
+ * functions were not extracted because that pulled cache.server code into the
+ * client graph and failed vite import-protection.
  */
 export const catalogDeps: CatalogDeps = {
   async search(q, limit) {

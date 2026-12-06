@@ -64,8 +64,8 @@ export async function handleSearch(request: Request, deps: CatalogDeps): Promise
 }
 
 export async function handleSuggest(request: Request, deps: CatalogDeps): Promise<Response> {
-  const q = new URL(request.url).searchParams.get("q");
-  if (q === null) return bad("invalid_query");
+  const q = (new URL(request.url).searchParams.get("q") ?? "").trim();
+  if (!q) return bad("invalid_query");
   try {
     return json(await deps.suggest(q.slice(0, 80)));
   } catch (e) {
@@ -120,13 +120,15 @@ export async function handleStream(_request: Request, id: string, deps: CatalogD
   return json({ candidates });
 }
 
+const MAX_RADIO_BODY = 16 * 1024;
+
 const RadioBody = z.object({
   seed: z.object({
     id: z.string().min(1).max(200),
     title: z.string().max(300),
     artist: z.string().max(300),
     genre: z.string().max(80).optional(),
-    duration: z.number().optional(),
+    duration: z.number().min(0).max(36000).optional(),
     source: z.string().max(40).optional(),
   }),
   exclude: z
@@ -139,7 +141,9 @@ const RadioBody = z.object({
 export async function handleRadio(request: Request, deps: CatalogDeps): Promise<Response> {
   let raw: unknown;
   try {
-    raw = await request.json();
+    const text = await request.text();
+    if (text.length > MAX_RADIO_BODY) return json({ error: "too_large" }, { status: 413 });
+    raw = JSON.parse(text);
   } catch {
     return bad("invalid_body");
   }
@@ -179,7 +183,9 @@ export async function handleExplore(request: Request, deps: CatalogDeps): Promis
   }
   const genre = GENRES.find((g) => g.slug === slug);
   if (!genre) return bad("unknown_genre");
-  const limit = z.coerce.number().int().min(1).max(50).catch(20).parse(sp.get("limit") ?? undefined);
+  const parsedLimit = z.coerce.number().int().min(1).max(50).default(20).safeParse(sp.get("limit") ?? undefined);
+  if (!parsedLimit.success) return bad("invalid_query");
+  const limit = parsedLimit.data;
   try {
     return json({ genre: genre.slug, tracks: await deps.trending(limit, genre.api) });
   } catch (e) {

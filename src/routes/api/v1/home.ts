@@ -1,14 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { catalogDeps } from "../../../server/api-v1/catalog-deps.ts";
 import { handleHome } from "../../../server/api-v1/catalog.ts";
-import { createRouteLimiter, guardedRoute } from "../../../server/api-v1/rate-limit.ts";
-
-const check = createRouteLimiter();
+import { guardedRoute, sharedLimiter } from "../../../server/api-v1/rate-limit.ts";
 
 export const Route = createFileRoute("/api/v1/home")({
   server: {
     handlers: {
-      GET: ({ request }) => guardedRoute(request, check, () => handleHome(request, catalogDeps)),
+      GET: ({ request }) => guardedRoute(request, sharedLimiter, () => handleHome(request, catalogDeps)),
     },
   },
 });

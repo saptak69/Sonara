@@ -11,7 +11,7 @@ import {
   handleTrack,
   type CatalogDeps,
 } from "./catalog.ts";
-import { createRouteLimiter } from "./rate-limit.ts";
+import { createRouteLimiter, guardedRoute } from "./rate-limit.ts";
 import type { Track } from "../../lib/types.ts";
 
 function mk(id: string, over: Partial<Track> = {}): Track {
@@ -264,6 +264,7 @@ test("suggest and lyrics and track and explore", async () => {
   const s = await handleSuggest(req("/api/v1/suggest?q=da"), deps({ suggest: async () => ({ queries: ["daft"], topMatches: [] }) }));
   assert.deepEqual(await s.json(), { queries: ["daft"], topMatches: [] });
   assert.equal((await handleSuggest(req("/api/v1/suggest"), deps())).status, 400);
+  assert.equal((await handleSuggest(req("/api/v1/suggest?q=%20%20"), deps())).status, 400);
 
   assert.equal((await handleLyrics(req("/api/v1/lyrics?title=a"), deps())).status, 400);
   const l = await handleLyrics(
@@ -282,6 +283,8 @@ test("suggest and lyrics and track and explore", async () => {
   const gb = (await g.json()) as { genres: { slug: string }[] };
   assert.ok(gb.genres.length > 3);
   assert.equal((await handleExplore(req("/api/v1/explore?genre=nope"), deps())).status, 400);
+  assert.equal((await handleExplore(req("/api/v1/explore?genre=house&limit=abc"), deps())).status, 400);
+  assert.equal((await handleExplore(req("/api/v1/explore?genre=house&limit=500"), deps())).status, 400);
   let gen: unknown;
   const e = await handleExplore(
     req("/api/v1/explore?genre=house"),
@@ -305,4 +308,41 @@ test("route limiter returns 429 with Retry-After after the limit", () => {
   assert.equal(blocked?.status, 429);
   assert.equal(blocked?.headers.get("retry-after"), "60");
   assert.equal(check(new Request("http://x/", { headers: { "x-forwarded-for": "9.9.9.9" } })), null);
+});
+
+test("radio: body over 16 KB is 413, absurd seed.duration is 400", async () => {
+  const big = JSON.stringify({ seed: { id: "a", title: "x".repeat(20_000), artist: "A" } });
+  assert.equal((await handleRadio(req("/", { method: "POST", body: big }), deps())).status, 413);
+  const dur = JSON.stringify({ seed: { id: "a", title: "T", artist: "A", duration: 1e9 } });
+  assert.equal((await handleRadio(req("/", { method: "POST", body: dur }), deps())).status, 400);
+});
+
+test("track: provider failure is 502; ids over 200 chars are 400 on track and stream", async () => {
+  const res = await silently(() =>
+    handleTrack(req("/"), "x", deps({ track: async () => { throw new Error("down"); } })),
+  );
+  assert.equal(res.status, 502);
+  const long = "a".repeat(201);
+  assert.equal((await handleTrack(req("/"), long, deps())).status, 400);
+  assert.equal((await handleStream(req("/"), long, deps())).status, 400);
+});
+
+test("catalog routes accept both guests and bearer callers", async () => {
+  const d = deps({ search: async () => [mk("a")] });
+  const guest = await handleSearch(req("/api/v1/search?q=a"), d);
+  const bearer = await handleSearch(req("/api/v1/search?q=a", { headers: { authorization: "Bearer t" } }), d);
+  assert.equal(guest.status, 200);
+  assert.equal(bearer.status, 200);
+});
+
+test("two different routes share one limiter budget; thrown Responses pass through", async () => {
+  const check = createRouteLimiter({ limit: 2, windowMs: 60_000 });
+  const r = () => new Request("http://x/", { headers: { "x-forwarded-for": "5.5.5.5" } });
+  const ok = () => Promise.resolve(new Response("ok"));
+  assert.equal((await guardedRoute(r(), check, ok)).status, 200); // "home"
+  assert.equal((await guardedRoute(r(), check, ok)).status, 200); // "search"
+  assert.equal((await guardedRoute(r(), check, ok)).status, 429); // "me" shares the budget
+  const fresh = createRouteLimiter();
+  const thrown = await guardedRoute(r(), fresh, async () => { throw new Response("no", { status: 401 }); });
+  assert.equal(thrown.status, 401);
 });
