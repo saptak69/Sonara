@@ -82,3 +82,42 @@ test("handleMe returns id, name, email, image", async () => {
   const res = await handleMe(req, async () => ({ id: "u1", email: "a@b.c", name: "A", image: null }));
   assert.deepEqual(await res.json(), { id: "u1", name: "A", email: "a@b.c", image: null });
 });
+
+test("requireUser returns 503 (not 401) when the lookup throws unexpectedly", async () => {
+  const req = new Request("http://x/", { headers: { authorization: "Bearer t" } });
+  const orig = console.error;
+  console.error = () => {};
+  try {
+    const res = await rejection(
+      requireUser(req, async () => {
+        throw new Error("db down");
+      }),
+    );
+    assert.equal(res.status, 503);
+    assert.equal(res.headers.get("retry-after"), "5");
+    assert.deepEqual(await res.json(), { error: "unavailable" });
+  } finally {
+    console.error = orig;
+  }
+});
+
+test("requireUser maps an explicit auth rejection to 401", async () => {
+  const req = new Request("http://x/", { headers: { authorization: "Bearer t" } });
+  const res = await rejection(
+    requireUser(req, async () => {
+      throw Object.assign(new Error("Unauthorized"), { status: 401 });
+    }),
+  );
+  assert.equal(res.status, 401);
+});
+
+test("bare Bearer header with no token is 401", async () => {
+  const req = new Request("http://x/", { headers: { authorization: "Bearer" } });
+  assert.equal((await rejection(requireUser(req))).status, 401);
+});
+
+test("handleMe without a token throws 401", async () => {
+  const { handleMe } = await import("./me.ts");
+  const res = await rejection(handleMe(new Request("http://x/")));
+  assert.equal(res.status, 401);
+});

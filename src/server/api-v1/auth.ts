@@ -25,8 +25,14 @@ export async function requireSessionUser(request: Request, lookup: SessionLookup
   let user;
   try {
     user = await lookup(token);
-  } catch {
-    throw unauthorized();
+  } catch (e) {
+    // getSessionUser returns null for invalid/expired tokens; it only throws on
+    // infrastructure failure (DB/auth backend). Explicit auth rejections -> 401,
+    // anything else -> 503 (fail closed, never authenticated).
+    const status = (e as { status?: unknown } | null)?.status;
+    if (status === 401 || status === 403) throw unauthorized();
+    console.error("[api-v1] session lookup failed", e);
+    throw json({ error: "unavailable" }, { status: 503, headers: { "Retry-After": "5" } });
   }
   if (!user) throw unauthorized();
   return user;
