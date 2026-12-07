@@ -58,9 +58,9 @@ function isCoverTrack(t: string, a: string): boolean {
     return true;
   }
 
-  // 6. Artist field checks (e.g. "Cover Band", "Tribute Band", "Karaoke Band")
+  // 6. Artist field checks (e.g. "Cover Band", "Tribute Band", "Karaoke Band", "Kidz Bop")
   if (
-    /\b(?:cover\s+band|tribute\s+band|tribute\s+orchestra|tribute\s+project|karaoke\s+band|the\s+tribute)\b/i.test(
+    /\b(?:cover\s+band|tribute\s+band|tribute\s+orchestra|tribute\s+project|karaoke\s+band|the\s+tribute|kidz\s*bop)\b/i.test(
       a,
     )
   ) {
@@ -127,22 +127,35 @@ function isKaraokeOrBacking(t: string): boolean {
  * Checks for synthetic voices, fake AI models, and type beats
  */
 function isAiOrSynthetic(t: string): boolean {
-  return /\b(ai\s+cover|ai\s+version|synthetic\s+voice|ai\s+vocals|ai\s+duet|type\s+beat|vocaloid\s+cover|ai\s+generated)\b/i.test(
+  return /\b(ai\s+cover|ai\s+version|ai\s+song|ai\s+music|ai\s+track|ai\s+remix|synthetic\s+voice|ai\s+vocals|ai\s+duet|type\s+beat|vocaloid\s+cover|ai\s+generated|suno\s+ai|udio\s+ai)\b/i.test(
     t,
   );
 }
 
 /**
- * Checks for unauthorized bootlegs or audio leaks
+ * Checks for unauthorized bootlegs, YouTube audio rips, or audio leaks
  */
-function isBootlegOrRip(t: string): boolean {
-  return /\b(bootleg\s+remix|unauthorized\s+bootleg|studio\s+leak|audio\s+rip|unreleased\s+rip|tiktok\s+version|tik\s*tok\s+edit)\b/i.test(
-    t,
-  );
+function isBootlegOrRip(t: string, a: string, q: string): boolean {
+  if (/\b(bootleg|studio\s+leak|audio\s+rip|unreleased\s+rip|tiktok\s+version|tik\s*tok\s+edit)\b/i.test(t)) {
+    return true;
+  }
+  // YouTube rips uploaded under another account: "Artist - Song (Official Music Video) [11charId]"
+  if (
+    /\[[a-z0-9_-]{11}\]\s*$/i.test(t) &&
+    /\b(?:official\s+(?:music\s+)?video|official\s+audio|lyric\s+video)\b/i.test(t)
+  ) {
+    return true;
+  }
+  // Random @handle reupload pretending to be "Query - Song" when the uploader isn't the artist
+  const dashPrefix = t.split(/\s+[-–—]\s+/)[0]?.trim() ?? "";
+  if (a.startsWith("@") && dashPrefix && q && dashPrefix.includes(q) && !a.includes(q)) {
+    return true;
+  }
+  return false;
 }
 
 export function isCoverOrDerivative(title: string, artist?: string, userQuery?: string): boolean {
-  const q = (userQuery || "").toLowerCase();
+  const q = (userQuery || "").toLowerCase().trim();
   const t = (title || "").toLowerCase();
   const a = (artist || "").toLowerCase();
 
@@ -173,7 +186,7 @@ export function isCoverOrDerivative(title: string, artist?: string, userQuery?: 
   }
 
   // Bootlegs & unauthorized rips
-  if (!isIntentionalRemix && isBootlegOrRip(t)) {
+  if (!isIntentionalRemix && isBootlegOrRip(t, a, q)) {
     return true;
   }
 

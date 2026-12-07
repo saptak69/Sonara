@@ -1,23 +1,17 @@
 import { useEffect, useRef } from "react";
+import { toast } from "sonner";
 import { getNextIndex, usePlayer } from "@/lib/player-store";
 import { getOfflineAudioUrl, isTrackDownloaded } from "@/lib/offline-cache";
 import { resolveFullTrackStreamServerFn } from "@/lib/saavn-api";
-import { resolvePlayableUrl } from "./playable-url";
+import { isPreviewTrack, resolvePlayableUrl } from "./playable-url";
 import { replaceStreamInQueue } from "./replace-stream";
 import type { Deck } from "./use-deck";
 import type { PlayTelemetry } from "./use-play-telemetry";
 
-function isPreviewClip(track: { streamUrl?: string; duration?: number }): boolean {
-  return Boolean(
-    track.streamUrl?.includes("dzcdn.net") ||
-      track.streamUrl?.includes("pixabay.com") ||
-      (track.duration && track.duration <= 35),
-  );
-}
-
 /**
  * Loads and starts the current song on the active element, swaps to the preloaded
- * element when the next song is ready, and upgrades short preview clips to full tracks.
+ * element when the next song is ready, and resolves preview entries to full original
+ * tracks before playback.
  */
 export function useTrackPlayback(deck: Deck, telemetry: PlayTelemetry) {
   const current = usePlayer((s) => s.queue[s.index]);
@@ -76,12 +70,42 @@ export function useTrackPlayback(deck: Deck, telemetry: PlayTelemetry) {
       // Nothing loaded yet.
     }
 
-    const startOnline = () => {
+    const startTrack = (streamUrl: string) => {
       const el = deck.getActive();
-      if (!el) return;
-      el.src = resolvePlayableUrl(current);
+      if (!el || loadedTrackIdRef.current !== current.id) return;
+      el.src = resolvePlayableUrl({ ...current, streamUrl });
       el.load();
       if (usePlayer.getState().isPlaying) playActive(el);
+    };
+
+    const startOnline = () => {
+      if (isPreviewTrack(current)) {
+        void resolveFullTrackStreamServerFn({
+          data: { title: current.title, artist: current.artist, duration: current.duration },
+        })
+          .then((full) => {
+            if (loadedTrackIdRef.current !== current.id) return;
+            if (full?.streamUrl) {
+              replaceStreamInQueue(current.id, full.streamUrl, full.duration, full.source);
+              setDuration(full.duration);
+              startTrack(full.streamUrl);
+              return;
+            }
+            toast.error(`Full original track unavailable for "${current.title}"`, { id: "fallback" });
+            const state = usePlayer.getState();
+            if (state.isPlaying) {
+              if (getNextIndex(state) != null) state.next();
+              else state.setPlaying(false);
+            }
+          })
+          .catch(() => {
+            if (loadedTrackIdRef.current !== current.id) return;
+            toast.error(`Couldn't load full track for "${current.title}"`, { id: "fallback" });
+            usePlayer.getState().setPlaying(false);
+          });
+        return;
+      }
+      startTrack(current.streamUrl);
     };
 
     if (isTrackDownloaded(current.id)) {
@@ -100,9 +124,7 @@ export function useTrackPlayback(deck: Deck, telemetry: PlayTelemetry) {
       return;
     }
 
-    active.src = resolvePlayableUrl(current);
-    active.load();
-    if (isPlaying) playActive(active);
+    startOnline();
 
     // A copy saved without up-to-date metadata still wins over the network.
     void getOfflineAudioUrl(current.id).then((blobUrl) => {
@@ -141,41 +163,11 @@ export function useTrackPlayback(deck: Deck, telemetry: PlayTelemetry) {
           idle.load();
           preloadedTrackIdRef.current = upcoming.id;
         });
-      } else {
+      } else if (!isPreviewTrack(upcoming)) {
         idle.src = resolvePlayableUrl(upcoming);
         idle.load();
         preloadedTrackIdRef.current = upcoming.id;
       }
     });
   }, [deck]);
-
-  // Swap a 30-second preview clip for the full-length stream when one exists.
-  useEffect(() => {
-    if (!current?.id || !current?.title || !isPreviewClip(current)) return;
-
-    let cancelled = false;
-    void resolveFullTrackStreamServerFn({ data: { title: current.title, artist: current.artist } })
-      .then((full) => {
-        if (cancelled || !full?.streamUrl) return;
-        const audio = deck.getActive();
-        if (!audio || loadedTrackIdRef.current !== current.id) return;
-        const position = audio.currentTime;
-        const wasPlaying = !audio.paused;
-
-        replaceStreamInQueue(current.id, full.streamUrl, full.duration);
-        audio.src = resolvePlayableUrl({ ...current, streamUrl: full.streamUrl });
-        try {
-          audio.currentTime = position;
-        } catch {
-          // Not seekable yet.
-        }
-        if (wasPlaying) audio.play().catch(() => {});
-        setDuration(full.duration);
-      })
-      .catch(() => {});
-
-    return () => {
-      cancelled = true;
-    };
-  }, [current, deck, setDuration]);
 }

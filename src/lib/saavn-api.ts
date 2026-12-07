@@ -3,7 +3,8 @@ import { z } from "zod";
 import crypto from "node:crypto";
 import { serverCache, CACHE_TTL } from "./cache.server";
 import type { Artist, Playlist, Track } from "./types";
-import { isCoverOrDerivative } from "./music-filter";
+import { baseTitle, pickBestFullMatch, splitArtists } from "./music/match.ts";
+import { audius, legacySourcesEnabled } from "./music/providers.ts";
 
 export type RawSaavnSong = {
   id: string;
@@ -153,6 +154,7 @@ export function mapSaavnTrack(s: RawSaavnSong): Track | null {
     genre: s.language ? `${s.language} Music` : "Full Music",
     playCount: Number(s.play_count) || undefined,
     kind: "track",
+    source: "saavn",
   };
 }
 
@@ -265,41 +267,69 @@ async function fetchSaavnJson<T>(params: Record<string, string>, timeoutMs = 600
   }
 }
 
+export type FullTrackResolution = {
+  id: string;
+  streamUrl: string;
+  duration: number;
+  source: string;
+};
+
 /**
  * Server Function: Resolve Full-Length 320kbps Stream for Any Song (Taylor Swift, Rock, Pop, etc.)
+ * Kept inside createServerFn().handler so cache.server stays out of the client bundle.
  */
 export const resolveFullTrackStreamServerFn = createServerFn({ method: "GET" })
-  .validator((data: { title: string; artist?: string }) => {
-    return z.object({ title: z.string(), artist: z.string().optional() }).parse(data);
+  .validator((data: { title: string; artist?: string; duration?: number }) => {
+    return z.object({ title: z.string(), artist: z.string().optional(), duration: z.number().optional() }).parse(data);
   })
-  .handler(async ({ data }) => {
-    const q = `${data.title} ${data.artist || ""}`.trim().toLowerCase();
-    return serverCache.getOrFetch(`stream_res_${q}`, CACHE_TTL.STREAM_URL, async () => {
-      try {
-        const json = await fetchSaavnJson<{ results?: RawSaavnSong[] }>({
-          __call: "search.getResults",
-          q,
-          n: "5",
-          p: "1",
-        });
+  .handler(async ({ data }): Promise<FullTrackResolution | null> => {
+    const cleanTitle = data.title.trim();
+    const cleanArtist = (data.artist ?? "").trim();
+    if (!cleanTitle) return null;
 
-        const songs = json?.results ?? [];
-        for (const s of songs) {
-          const sTitle = cleanHtmlEntities(s.song || s.title || "");
-          const sArtist = cleanHtmlEntities(s.primary_artists || s.singers || "");
-          if (isCoverOrDerivative(sTitle, sArtist, data.title)) {
-            continue;
-          }
-          const streamUrl = decryptSaavnMediaUrl(s.encrypted_media_url);
-          if (streamUrl) {
-            const duration = Math.round(Number(s.duration) || 200);
-            return {
-              streamUrl,
-              duration,
-            };
+    const target = { title: cleanTitle, artist: cleanArtist || undefined, duration: data.duration };
+    const qRaw = `${cleanTitle} ${cleanArtist}`.trim().toLowerCase();
+    const primary = splitArtists(cleanArtist)[0] ?? "";
+    const qClean = `${baseTitle(cleanTitle)} ${primary}`.trim().toLowerCase();
+
+    return serverCache.getOrFetch(`stream_res_v2_${qRaw}`, CACHE_TTL.STREAM_URL, async () => {
+      try {
+        const searchSaavn = async (q: string): Promise<Track | null> => {
+          if (!q) return null;
+          const json = await fetchSaavnJson<{ results?: RawSaavnSong[] }>({
+            __call: "search.getResults",
+            q,
+            n: "10",
+            p: "1",
+          });
+          const mapped = (json?.results ?? []).map(mapSaavnTrack).filter((x): x is Track => Boolean(x));
+          return pickBestFullMatch(target, mapped);
+        };
+
+        let match: Track | null = null;
+        if (legacySourcesEnabled()) {
+          match = await searchSaavn(qRaw);
+          if (!match && qClean && qClean !== qRaw) {
+            match = await searchSaavn(qClean);
           }
         }
-        return null;
+
+        if (!match && qClean) {
+          try {
+            const audiusTracks = await audius.search(qClean, 8, AbortSignal.timeout(3500));
+            match = pickBestFullMatch(target, audiusTracks);
+          } catch {
+            // Audius fallback unavailable
+          }
+        }
+
+        if (!match?.streamUrl) return null;
+        return {
+          id: match.id,
+          streamUrl: match.streamUrl,
+          duration: match.duration || 200,
+          source: match.source ?? "saavn",
+        };
       } catch {
         return null;
       }

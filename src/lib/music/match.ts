@@ -8,6 +8,7 @@
  * from a preferred provider can never win.
  */
 import type { Track } from "../types";
+import { isCoverOrDerivative } from "../music-filter.ts";
 
 export type Version =
   | "orig"
@@ -157,6 +158,48 @@ export function mergeTracks(lists: Track[][]): Track[] {
   return merged;
 }
 
+/**
+ * Picks the best full-length original recording matching `target` from `candidates`.
+ * Rejects previews, covers/derivatives, version mismatches (e.g. remix when original
+ * is wanted), and wrong-artist tracks below `MIN_CONFIDENCE`.
+ */
+export function pickBestFullMatch(
+  target: { title: string; artist?: string; duration?: number },
+  candidates: Track[],
+): Track | null {
+  const wantedVersion = versionOf(target.title);
+  const hasArtist = Boolean(target.artist?.trim());
+  let best: { track: Track; score: number } | null = null;
+
+  for (const candidate of candidates) {
+    if (!candidate.streamUrl || candidate.preview || candidate.kind === "radio") continue;
+    if (isCoverOrDerivative(candidate.title, candidate.artist, target.title)) continue;
+    if (versionOf(candidate.title) !== wantedVersion) continue;
+
+    let conf: number;
+    if (hasArtist) {
+      conf = confidence(candidate, {
+        title: target.title,
+        artist: target.artist ?? "",
+        duration: target.duration ?? 0,
+      });
+      if (conf < MIN_CONFIDENCE) continue;
+    } else {
+      if (!titlesMatch(candidate.title, target.title)) continue;
+      conf = 0.85;
+    }
+
+    const durationScore =
+      candidate.duration > 0 && (target.duration ?? 0) > 0
+        ? Math.max(0, 20 - Math.abs(candidate.duration - (target.duration ?? 0)))
+        : 0;
+    const score = conf * 100 + durationScore + Math.log10((candidate.playCount ?? 0) + 1);
+    if (!best || score > best.score) best = { track: candidate, score };
+  }
+
+  return best?.track ?? null;
+}
+
 /** Orders search results by how well they answer the query. */
 export function rankTracks(tracks: Track[], query: string): Track[] {
   const q = norm(query);
@@ -172,20 +215,27 @@ export function rankTracks(tracks: Track[], query: string): Track[] {
       (token, i) => words.has(token) || (i === qTokens.length - 1 && [...words].some((w) => w.startsWith(token))),
     ).length;
 
+    const artistMatch = artists.some((a) => a === q);
+    // "Artist - Song" reupload titles collapse to "artist" in baseTitle(); don't reward them as exact title matches.
+    const looksLikeArtistPrefix =
+      /\s+[-–—]\s+/.test(track.title) &&
+      norm(track.title.split(/\s+[-–—]\s+/)[0]) === q &&
+      !artistMatch;
+
     let score = 40 * (covered / qTokens.length);
-    if (title === q) {
+    if (title === q && !looksLikeArtistPrefix) {
       score += 50;
     } else {
       // Artist bonuses only when the query says more than the title, so an artist that
       // happens to share the song's name ("LoFi Chill" by "LoFi Chill") gets no double credit.
-      if (title.startsWith(q)) score += 15;
-      if (artists.some((a) => a === q)) score += 20;
+      if (title.startsWith(q) && !looksLikeArtistPrefix) score += 15;
+      if (artistMatch) score += 45;
       if (q.includes(title) && artists.some((a) => q.includes(a))) score += 35;
     }
 
     const version = versionOf(track.title);
-    if (version !== "orig" && version !== asksForVersion) score -= 25;
-    if (track.preview) score -= 15;
+    if (version !== "orig" && version !== asksForVersion) score -= 45;
+    if (track.preview) score -= 50;
     score += Math.log10((track.playCount ?? 0) + 1);
     score += 8 * (1 - position / tracks.length);
     return { track, score };

@@ -71,22 +71,20 @@ export async function downloadTrackAudio(
     let resolvedTrack: Track = { ...track };
 
     // 1. If streamUrl is missing or is a short 30-second preview, dynamically resolve the full master stream
-    const isPreview =
-      !resolvedTrack.streamUrl ||
-      resolvedTrack.streamUrl.includes("dzcdn.net") ||
-      (resolvedTrack.duration != null && resolvedTrack.duration <= 35);
-
-    if (isPreview && resolvedTrack.title) {
+    const { isPreviewTrack } = await import("@/components/player/engine/playable-url");
+    if (isPreviewTrack(resolvedTrack) && resolvedTrack.title) {
       try {
         const { resolveFullTrackStreamServerFn } = await import("./saavn-api");
         const full = await resolveFullTrackStreamServerFn({
-          data: { title: resolvedTrack.title, artist: resolvedTrack.artist },
+          data: { title: resolvedTrack.title, artist: resolvedTrack.artist, duration: resolvedTrack.duration },
         });
         if (full?.streamUrl) {
           resolvedTrack = {
             ...resolvedTrack,
             streamUrl: full.streamUrl,
             duration: full.duration || resolvedTrack.duration,
+            source: full.source,
+            preview: false,
           };
         }
       } catch (err) {
@@ -94,21 +92,21 @@ export async function downloadTrackAudio(
       }
     }
 
-    if (!resolvedTrack.streamUrl) {
+    if (isPreviewTrack(resolvedTrack)) {
       // Fallback: try fetchTrack if track has an id
       try {
         const { fetchTrack } = await import("./music-api");
         const fetched = await fetchTrack(resolvedTrack.id);
-        if (fetched?.streamUrl) {
-          resolvedTrack = { ...resolvedTrack, ...fetched };
+        if (fetched?.streamUrl && !isPreviewTrack(fetched)) {
+          resolvedTrack = { ...resolvedTrack, ...fetched, preview: false };
         }
       } catch (err) {
         console.warn("fetchTrack failed for download:", err);
       }
     }
 
-    if (!resolvedTrack.streamUrl) {
-      console.error(`Cannot download track "${resolvedTrack.title}": no valid streamUrl`);
+    if (!resolvedTrack.streamUrl || isPreviewTrack(resolvedTrack)) {
+      console.error(`Cannot download track "${resolvedTrack.title}": no full streamUrl`);
       return false;
     }
 

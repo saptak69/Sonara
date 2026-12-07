@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Track } from "../types";
-import { baseTitle, confidence, identityKey, mergeTracks, norm, rankTracks, splitArtists, versionOf, MIN_CONFIDENCE } from "./match.ts";
+import { baseTitle, confidence, identityKey, mergeTracks, norm, pickBestFullMatch, rankTracks, splitArtists, versionOf, MIN_CONFIDENCE } from "./match.ts";
 import { createCircuitBreaker, withTimeout } from "./resilience.ts";
 
 function t(over: Partial<Track>): Track {
@@ -97,4 +97,35 @@ test("timeouts reject and abort the call", async () => {
     /no answer/,
   );
   assert.equal(aborted, true);
+});
+
+test("pickBestFullMatch rejects covers, remixes, previews and wrong artists", () => {
+  const match = pickBestFullMatch(
+    { title: "Blinding Lights", artist: "The Weeknd", duration: 200 },
+    [
+      t({ id: "prev", title: "Blinding Lights", artist: "The Weeknd", preview: true }),
+      t({ id: "cover", title: "Blinding Lights", artist: "KIDZ BOP Kids", duration: 200 }),
+      t({ id: "remix", title: "Blinding Lights (Remix)", artist: "The Weeknd", duration: 206 }),
+      t({ id: "orig", title: "Blinding Lights", artist: "The Weeknd", duration: 200 }),
+    ],
+  );
+  assert.equal(match?.id, "orig");
+  assert.equal(
+    pickBestFullMatch(
+      { title: "Cruel Summer", artist: "Taylor Swift", duration: 178 },
+      [t({ id: "wrong", title: "Cruel Summer", artist: "Bananarama", duration: 210 })],
+    ),
+    null,
+  );
+});
+
+test("rankTracks keeps official artist tracks above Artist - Song reuploads", () => {
+  const ranked = rankTracks(
+    [
+      t({ id: "reup", title: "Taylor Swift - Opalite (Pop Mix)", artist: "Someone Else" }),
+      t({ id: "real", title: "Lover", artist: "Taylor Swift", playCount: 100000 }),
+    ],
+    "taylor swift",
+  );
+  assert.equal(ranked[0].id, "real");
 });

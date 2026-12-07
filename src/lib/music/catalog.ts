@@ -43,7 +43,6 @@ async function searchProviders(): Promise<TrackSearchProvider[]> {
       },
     },
     { id: "audius", priority: 2, timeoutMs: 3500, searchTracks: audius.search },
-    { id: "itunes", priority: 4, timeoutMs: 3000, searchTracks: itunes.search },
   ];
   if (legacySourcesEnabled()) {
     const { searchSaavnTracksServerFn } = await import("../saavn-api");
@@ -77,7 +76,7 @@ export async function searchAllTracks(query: string, limit: number): Promise<Tra
   const lists = await Promise.all(
     providers.map((p) => guarded(p.id, p.timeoutMs, [] as Track[], (signal) => p.searchTracks(q, Math.min(25, limit + 5), signal))),
   );
-  const clean = lists.map((list) => list.filter((t) => !isCoverOrDerivative(t.title, t.artist, q)));
+  const clean = lists.map((list) => list.filter((t) => !t.preview && !isCoverOrDerivative(t.title, t.artist, q)));
   return rankTracks(mergeTracks(clean), q).slice(0, limit);
 }
 
@@ -114,7 +113,22 @@ export const getCatalogTrackServerFn = createServerFn({ method: "GET" })
     const [provider, ...rest] = data.id.split("_");
     const id = rest.join("_");
     if (provider === "audius") return guarded("audius", 4000, null, (signal) => audius.track(id, signal));
-    return guarded("itunes", 4000, null, (signal) => itunes.track(id, signal));
+    const track = await guarded("itunes", 4000, null, (signal) => itunes.track(id, signal));
+    if (!track) return null;
+    const { resolveFullTrackStreamServerFn } = await import("../saavn-api");
+    const full = await resolveFullTrackStreamServerFn({
+      data: { title: track.title, artist: track.artist, duration: track.duration },
+    }).catch(() => null);
+    if (full?.streamUrl) {
+      return {
+        ...track,
+        streamUrl: full.streamUrl,
+        duration: full.duration || track.duration,
+        source: full.source,
+        preview: false,
+      };
+    }
+    return track;
   });
 
 const RadioTrackSchema = z.object({
@@ -209,9 +223,10 @@ export const getSongRadioServerFn = createServerFn({ method: "POST" })
     const { serverCache } = await import("../cache.server");
     const pools = await serverCache.getOrFetch(`radio:pools:v2:${data.seed.id}`, 600, () => radioPools(data.seed));
     const exclude = data.exclude;
-    const similar = filterRadioCandidates(data.seed, pools.similar, exclude);
-    const sameArtist = filterRadioCandidates(data.seed, pools.sameArtist, [...exclude, ...similar]);
-    const fill = filterRadioCandidates(data.seed, pools.fill, [...exclude, ...similar, ...sameArtist]);
+    const noPreviews = (list: Track[]) => list.filter((t) => !t.preview);
+    const similar = filterRadioCandidates(data.seed, noPreviews(pools.similar), exclude);
+    const sameArtist = filterRadioCandidates(data.seed, noPreviews(pools.sameArtist), [...exclude, ...similar]);
+    const fill = filterRadioCandidates(data.seed, noPreviews(pools.fill), [...exclude, ...similar, ...sameArtist]);
     const [similarFull, sameArtistFull, fillFull] = preferFullStreams([similar, sameArtist, fill], data.limit);
     return orderRadio(data.seed, similarFull, sameArtistFull, fillFull, data.limit);
   });

@@ -639,7 +639,7 @@ export async function searchAlbums(query: string, limit = 16): Promise<Playlist[
         (a.owner && a.owner.toLowerCase().includes(qLower)),
     );
 
-    const merged = [...itunesAlbums, ...artistAlbums, ...directAlbums, ...curatedMatches];
+    const merged = [...artistAlbums, ...directAlbums, ...curatedMatches, ...itunesAlbums];
     const seen = new Set<string>();
     const deduped: Playlist[] = [];
 
@@ -660,13 +660,13 @@ export async function searchAlbums(query: string, limit = 16): Promise<Playlist[
 }
 
 export async function searchArtists(query: string, limit = 12): Promise<Artist[]> {
-  const [itunes, saavn] = await Promise.allSettled([
-    searchItunesArtistsServerFn({ data: { query, limit } }),
+  const [saavn, itunes] = await Promise.allSettled([
     searchSaavnArtistsServerFn({ data: { query, limit } }),
+    searchItunesArtistsServerFn({ data: { query, limit } }),
   ]);
   const merged = [
-    ...(itunes.status === "fulfilled" ? itunes.value ?? [] : []),
     ...(saavn.status === "fulfilled" ? saavn.value ?? [] : []),
+    ...(itunes.status === "fulfilled" ? itunes.value ?? [] : []),
   ];
   const seen = new Set<string>();
   const out: Artist[] = [];

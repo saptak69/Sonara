@@ -8,6 +8,22 @@ const DIRECT_HOSTS = [
   "pixabay.com",
 ];
 
+const PREVIEW_HOSTS = ["itunes.apple.com", "dzcdn.net", "pixabay.com"];
+
+/** True when a track only points to a short preview clip (or lacks a full stream URL). */
+export function isPreviewTrack(
+  track?: Pick<Track, "id" | "streamUrl" | "duration" | "preview" | "source" | "kind"> | null,
+): boolean {
+  if (!track || track.kind === "radio") return false;
+  if (track.preview) return true;
+  if (!track.streamUrl) return true;
+  if (PREVIEW_HOSTS.some((host) => track.streamUrl.includes(host))) return true;
+  if ((track.source === "itunes" || track.id?.startsWith("itunes_")) && track.streamUrl.includes("itunes")) {
+    return true;
+  }
+  return Boolean(track.duration && track.duration > 0 && track.duration <= 35);
+}
+
 /**
  * The URL the <audio> element should load for a track. Hosts that allow cross-origin
  * playback and byte ranges play directly (instant seeking, no server load); everything

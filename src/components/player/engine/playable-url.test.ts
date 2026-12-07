@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { resolvePlayableUrl } from "./playable-url.ts";
+import { isPreviewTrack, resolvePlayableUrl } from "./playable-url.ts";
 
 const song = (streamUrl: string, kind: "track" | "radio" = "track") => ({ streamUrl, kind });
 
@@ -30,4 +30,14 @@ test("leaves live radio, playlists, local and already proxied sources alone", ()
 test("returns an empty string without a stream", () => {
   assert.equal(resolvePlayableUrl(null), "");
   assert.equal(resolvePlayableUrl(song("")), "");
+});
+
+test("detects preview clips including iTunes tracks with full duration metadata", () => {
+  assert.equal(isPreviewTrack({ id: "itunes_1", streamUrl: "https://audio-ssl.itunes.apple.com/p.m4a", duration: 201, preview: true, source: "itunes", kind: "track" }), true);
+  assert.equal(isPreviewTrack({ id: "itunes_2", streamUrl: "https://audio-ssl.itunes.apple.com/p.m4a", duration: 201, kind: "track" }), true);
+  assert.equal(isPreviewTrack({ id: "dz_1", streamUrl: "https://cdns-preview.dzcdn.net/x.mp3", duration: 30, kind: "track" }), true);
+  assert.equal(isPreviewTrack({ id: "short_1", streamUrl: "https://example.com/a.mp3", duration: 30, kind: "track" }), true);
+  assert.equal(isPreviewTrack({ id: "itunes_1", streamUrl: "https://aac.saavncdn.com/1/a_320.mp4", duration: 201, preview: false, source: "saavn", kind: "track" }), false);
+  assert.equal(isPreviewTrack({ id: "saavn_1", streamUrl: "https://aac.saavncdn.com/1/a_320.mp4", duration: 201, kind: "track" }), false);
+  assert.equal(isPreviewTrack({ id: "radio:1", streamUrl: "", duration: 0, kind: "radio" }), false);
 });

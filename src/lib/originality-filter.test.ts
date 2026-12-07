@@ -79,6 +79,13 @@ describe("isCoverOrDerivative - Sonara Studio Originality Guard", () => {
       assert.equal(isCoverOrDerivative("Juice WRLD Type Beat 2024", "Beatmaker123"), true);
       assert.equal(isCoverOrDerivative("Billie Eilish (AI Version)", "RoboTunes"), true);
       assert.equal(isCoverOrDerivative("Synthetic Voice Duet", "AI Bot"), true);
+      assert.equal(isCoverOrDerivative("Taylor Swift - Snow is falling (AI song)", "Epictrum"), true);
+    });
+
+    it("rejects bootlegs, YouTube rips, and cover acts", () => {
+      assert.equal(isCoverOrDerivative("Nothing in my brain (WIGGLEWORK BOOTLEG)", "WiggleWork"), true);
+      assert.equal(isCoverOrDerivative("Taylor Swift - Lavender Haze (Official Music Video) [h8DLofLM7No]", "@davidjonnes099", "taylor swift"), true);
+      assert.equal(isCoverOrDerivative("Blinding Lights", "KIDZ BOP Kids"), true);
     });
   });
 

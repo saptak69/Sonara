@@ -90,11 +90,11 @@ export function useStreamRecovery(deck: Deck) {
           rec.tried.add(step.key);
           toast.loading(`Finding another source for "${track.title}"…`, { id: "fallback" });
           const full = await resolveFullTrackStreamServerFn({
-            data: { title: track.title, artist: track.artist },
+            data: { title: track.title, artist: track.artist, duration: track.duration },
           }).catch(() => null);
           if (!stillCurrent()) return;
           if (full?.streamUrl && full.streamUrl !== track.streamUrl) {
-            replaceStreamInQueue(track.id, full.streamUrl, full.duration);
+            replaceStreamInQueue(track.id, full.streamUrl, full.duration, full.source);
             // A fresh source gets its own pass through the cheap fallbacks.
             rec.tried = new Set(["offline", "resolve"]);
             load(resolvePlayableUrl({ ...track, streamUrl: full.streamUrl }));
