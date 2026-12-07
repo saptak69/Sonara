@@ -12,6 +12,27 @@ async function store() {
   return createLibraryStore(await getSql());
 }
 
+/**
+ * Fire-and-forget after a history write: the Gemini taste job. It never throws, never delays the
+ * response, and does nothing without GEMINI_API_KEY. (On a serverless host the instance may be frozen
+ * once the response is sent; the job then simply runs on a later write.)
+ */
+async function refreshAiInBackground(userId: string): Promise<void> {
+  try {
+    const { createGeminiClient } = await import("./gemini.ts");
+    const client = createGeminiClient(process.env);
+    if (!client) return;
+    const [{ getSql }, { createTasteStore }, { maybeRefreshAi }] = await Promise.all([
+      import("../../lib/db.ts"),
+      import("./taste-store.ts"),
+      import("./taste-ai.ts"),
+    ]);
+    await maybeRefreshAi(userId, Date.now(), client, createTasteStore(await getSql()));
+  } catch (e) {
+    console.error("[api-v1] taste ai refresh failed", e instanceof Error ? e.name : "error");
+  }
+}
+
 export const libraryDeps: LibraryDeps = {
   snapshot: async (u) => (await store()).snapshot(u),
   setLiked: async (u, t, l) => (await store()).setLiked(u, t, l),
@@ -22,7 +43,11 @@ export const libraryDeps: LibraryDeps = {
   deletePlaylist: async (u, id) => (await store()).deletePlaylist(u, id),
   addTrack: async (u, id, t) => (await store()).addTrack(u, id, t),
   removeTrack: async (u, id, t) => (await store()).removeTrack(u, id, t),
-  recordHistory: async (u, e, tz) => (await store()).recordHistory(u, e, tz),
+  async recordHistory(u, e, tz) {
+    const stored = await (await store()).recordHistory(u, e, tz);
+    if (stored > 0) void refreshAiInBackground(u);
+    return stored;
+  },
   async resetTaste(u) {
     const [{ getSql }, { createTasteStore }] = await Promise.all([import("../../lib/db.ts"), import("./taste-store.ts")]);
     await createTasteStore(await getSql()).resetTaste(u);

@@ -8,7 +8,7 @@ import { ALL_SLOTS, isValidTimeZone, type Slot } from "../../lib/taste/slots.ts"
  * when missing, stale (> 1 h) or marked stale by a history write.
  */
 
-export type AiProfile = { profile: string; shelves: Record<Slot, string>; seeds: string[] };
+export type AiProfile = { profile: string; shelves: Partial<Record<Slot, string>>; seeds: string[] };
 
 export type TasteSummary = {
   plays: number;
@@ -193,6 +193,49 @@ export function createTasteStore(sql: Sql) {
            set slots = '{}'::jsonb, summary = '{}'::jsonb, ai = null, ai_updated_at = null,
                updated_at = excluded.updated_at, reset_at = excluded.reset_at`,
         [userId, now],
+      );
+    },
+
+    // -- background AI job bookkeeping (see taste-ai.ts) --
+
+    /** Plays by this listener after `sinceMs`. */
+    async countPlaysSince(userId: string, sinceMs: number): Promise<number> {
+      const rows = await q<{ n: number }>(
+        `select count(*)::int as n from "user_play_history" where user_id = $1 and played_at > to_timestamp($2::float8 / 1000.0)`,
+        [userId, sinceMs],
+      );
+      return Number(rows[0]?.n ?? 0);
+    },
+
+    /** Atomically reserve this listener's one AI attempt per 24 h (true = you may call the model). */
+    async claimAttempt(userId: string, now: number): Promise<boolean> {
+      const rows = await q<{ userId: string }>(
+        `update "user_taste_profile" set ai_attempted_at = to_timestamp($2::float8 / 1000.0)
+         where user_id = $1
+           and (ai_attempted_at is null or ai_attempted_at <= to_timestamp(($2::float8 - 86400000) / 1000.0))
+         returning user_id as "userId"`,
+        [userId, now],
+      );
+      return rows.length > 0;
+    },
+
+    /** Atomically count one model call against today's (UTC) global cap; false once the cap is reached. */
+    async takeGlobalBudget(now: number, cap: number): Promise<boolean> {
+      const day = new Date(now).toISOString().slice(0, 10);
+      const rows = await q<{ calls: number }>(
+        `insert into "taste_ai_usage" (day, calls) values ($1::date, 1)
+         on conflict (day) do update set calls = "taste_ai_usage".calls + 1 where "taste_ai_usage".calls < $2
+         returning calls`,
+        [day, cap],
+      );
+      return rows.length > 0;
+    },
+
+    /** Store validated AI text. Touches nothing else, so a failed run leaves the row as it was. */
+    async saveAi(userId: string, ai: AiProfile, now: number): Promise<void> {
+      await q(
+        `update "user_taste_profile" set ai = $2::jsonb, ai_updated_at = to_timestamp($3::float8 / 1000.0) where user_id = $1`,
+        [userId, JSON.stringify(ai), now],
       );
     },
 
