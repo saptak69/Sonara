@@ -22,7 +22,11 @@ export const libraryDeps: LibraryDeps = {
   deletePlaylist: async (u, id) => (await store()).deletePlaylist(u, id),
   addTrack: async (u, id, t) => (await store()).addTrack(u, id, t),
   removeTrack: async (u, id, t) => (await store()).removeTrack(u, id, t),
-  recordHistory: async (u, e) => (await store()).recordHistory(u, e),
+  recordHistory: async (u, e, tz) => (await store()).recordHistory(u, e, tz),
+  async resetTaste(u) {
+    const [{ getSql }, { createTasteStore }] = await Promise.all([import("../../lib/db.ts"), import("./taste-store.ts")]);
+    await createTasteStore(await getSql()).resetTaste(u);
+  },
   getSettings: async (u) => (await store()).getSettings(u),
   saveSettings: async (u, s) => (await store()).saveSettings(u, s),
   recentSeeds: async (u) => (await store()).recentSeeds(u),

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Sql } from "../../lib/db.ts";
 import type { Track } from "../../lib/types.ts";
+import { createTasteStore } from "./taste-store.ts";
 import type { HistoryEvent, LibrarySettings, LibrarySnapshot, StoredPlaylist, TrackInput } from "./library.ts";
 
 /**
@@ -52,6 +53,7 @@ const trackJson = (t: TrackInput) => ({
 
 export function createLibraryStore(sql: Sql) {
   const q = <T>(text: string, params: unknown[] = []) => sql.query<T>(text, params);
+  const taste = createTasteStore(sql);
 
   async function owns(userId: string, playlistId: string): Promise<boolean> {
     const rows = await q(`select 1 from "user_playlist" where id = $1 and user_id = $2`, [playlistId, userId]);
@@ -217,7 +219,7 @@ export function createLibraryStore(sql: Sql) {
     },
 
     /** Idempotent per (user, track, playedAt). Returns how many rows were new. */
-    async recordHistory(userId: string, events: HistoryEvent[]): Promise<number> {
+    async recordHistory(userId: string, events: HistoryEvent[], tz?: string): Promise<number> {
       if (!events.length) return 0;
       const payload = events.map((e) => ({
         ...trackJson(e.track),
@@ -240,6 +242,14 @@ export function createLibraryStore(sql: Sql) {
          returning id`,
         [userId, JSON.stringify(payload)],
       );
+      if (rows.length) {
+        // The taste profile is derived data: never let it fail the history upload.
+        try {
+          await taste.touchTaste(userId, tz);
+        } catch (e) {
+          console.error("[api-v1] taste touch failed", e);
+        }
+      }
       return rows.length;
     },
 
@@ -260,9 +270,12 @@ export function createLibraryStore(sql: Sql) {
 
     /** Most recently played distinct tracks, as seeds for the weekly mix. */
     async recentSeeds(userId: string, limit = 40) {
+      // Plays before a "Reset my taste" no longer seed anything.
       const rows = await q<{ trackId: string; title: string; artist: string; genre: string | null }>(
         `select track_id as "trackId", title, artist, genre from (
-           select distinct on (track_id) * from "user_play_history" where user_id = $1 order by track_id, played_at desc
+           select distinct on (track_id) * from "user_play_history" where user_id = $1
+             and played_at > coalesce((select reset_at from "user_taste_profile" where user_id = $1), to_timestamp(0))
+           order by track_id, played_at desc
          ) latest order by played_at desc limit $2`,
         [userId, limit],
       );

@@ -49,7 +49,11 @@ const HistoryEventSchema = z.object({
 });
 export type HistoryEvent = z.infer<typeof HistoryEventSchema>;
 
-const HistoryBody = z.object({ events: z.array(HistoryEventSchema).min(1).max(100) });
+const HistoryBody = z.object({
+  events: z.array(HistoryEventSchema).min(1).max(100),
+  /** IANA timezone of the listener (slots are read off their own clock). Unknown names are ignored downstream. */
+  tz: z.string().max(64).optional(),
+});
 
 export type LibrarySnapshot = {
   playlists: Array<{ id: string; name: string; description: string | null; createdAt: number; tracks: Track[] }>;
@@ -73,7 +77,8 @@ export type LibraryDeps = {
   deletePlaylist(userId: string, id: string): Promise<boolean>;
   addTrack(userId: string, playlistId: string, track: TrackInput): Promise<boolean>;
   removeTrack(userId: string, playlistId: string, trackId: string): Promise<boolean>;
-  recordHistory(userId: string, events: HistoryEvent[]): Promise<number>;
+  recordHistory(userId: string, events: HistoryEvent[], tz?: string): Promise<number>;
+  resetTaste(userId: string): Promise<void>;
   getSettings(userId: string): Promise<LibrarySettings | null>;
   saveSettings(userId: string, settings: LibrarySettings): Promise<LibrarySettings>;
   recentSeeds(userId: string): Promise<MixSeed[]>;
@@ -191,8 +196,15 @@ export async function handleRemovePlaylistTrack(request: Request, id: string, de
 export async function handleHistory(request: Request, deps: LibraryDeps, lookup?: SessionLookup): Promise<Response> {
   const r = await authedBody(request, HistoryBody, lookup);
   if (r instanceof Response) return r;
-  const stored = await deps.recordHistory(r.userId, r.data.events);
+  const stored = await deps.recordHistory(r.userId, r.data.events, r.data.tz);
   return json({ received: r.data.events.length, stored });
+}
+
+/** DELETE /api/v1/me/taste: forget what Sonara learned about this listener's moments. */
+export async function handleResetTaste(request: Request, deps: LibraryDeps, lookup?: SessionLookup): Promise<Response> {
+  const userId = await requireUser(request, lookup);
+  await deps.resetTaste(userId);
+  return json({ ok: true });
 }
 
 export async function handleGetSettings(request: Request, deps: LibraryDeps, lookup?: SessionLookup): Promise<Response> {

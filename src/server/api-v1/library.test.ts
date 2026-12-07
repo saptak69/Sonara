@@ -15,6 +15,7 @@ import {
   handleListPlaylists,
   handlePutSettings,
   handleRemovePlaylistTrack,
+  handleResetTaste,
   handleUpdatePlaylist,
   handleVersion,
   handleWeeklyMix,
@@ -69,6 +70,7 @@ function stubDeps(over: Partial<LibraryDeps> = {}): LibraryDeps & { calls: strin
     addTrack: rec("addTrack", false),
     removeTrack: rec("removeTrack", false),
     recordHistory: rec("recordHistory", 0),
+    resetTaste: rec("resetTaste", undefined),
     getSettings: rec("getSettings", null),
     saveSettings: async (_u, s) => s,
     recentSeeds: rec("recentSeeds", []),
@@ -97,6 +99,7 @@ test("every authenticated route answers 401 without a token and never reaches de
     handleGetSettings(none(), d, lookup).catch((r) => r),
     handlePutSettings(req("/x", body("PUT", { autoplay: true }, {})), d, lookup).catch((r) => r),
     handleWeeklyMix(none(), d, lookup).catch((r) => r),
+    handleResetTaste(none("DELETE"), d, lookup).catch((r) => r),
     handleLibrary(req("/x", badTok), d, lookup).catch((r) => r),
   ]);
   for (const r of responses) assert.equal((r as Response).status, 401);
@@ -196,7 +199,7 @@ test("weekly mix: empty history gives an empty mix; provider failure degrades", 
 async function freshStore() {
   const db = new PGlite();
   await db.waitReady;
-  for (const f of ["0001_auth", "0003_library_persistence", "0004_recommendation_signals", "0005_library_sync", "0006_history_idempotency"]) {
+  for (const f of ["0001_auth", "0003_library_persistence", "0004_recommendation_signals", "0005_library_sync", "0006_history_idempotency", "0007_taste_profile"]) {
     await db.exec(readFileSync(new URL(`../../../migrations/${f}.sql`, import.meta.url), "utf8"));
   }
   for (const id of ["user_a", "user_b"]) {
