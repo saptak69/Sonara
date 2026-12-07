@@ -1,6 +1,22 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { scoreCandidate, type TasteProfile } from "./taste/model.ts";
 import type { Track } from "./types.ts";
+
+/** Optional listener context: the per-slot taste profile and the moment (see src/lib/taste). */
+export type MomentPrior = { profile: TasteProfile; now: number; tz?: string };
+
+/** How strongly the moment blend (about -1..1) nudges autoplay/radio ordering next to continuity (0..1). */
+const MOMENT_NUDGE = 0.3;
+
+function momentScore(t: Track, moment?: MomentPrior): number {
+  if (!moment) return 0;
+  try {
+    return scoreCandidate({ genre: t.genre, artist: t.artist ?? "" }, moment.profile, moment.now, moment.tz);
+  } catch {
+    return 0;
+  }
+}
 
 // -----------------------------------------------------------------------------
 // 1. Scoring: how well a candidate matches the listener's taste
@@ -281,9 +297,17 @@ export function orderAutoplayCandidates(
   candidates: Track[],
   sessionHistory: Track[],
   limit: number = 10,
+  moment?: MomentPrior,
 ): Track[] {
   if (!candidates.length) return [];
-  if (!sessionHistory.length) return candidates.slice(0, limit);
+  if (!sessionHistory.length) {
+    if (!moment) return candidates.slice(0, limit);
+    return candidates
+      .map((c, i) => ({ c, i, s: momentScore(c, moment) }))
+      .sort((a, b) => b.s - a.s || a.i - b.i)
+      .slice(0, limit)
+      .map((x) => x.c);
+  }
 
   // Recent 3 tracks rolling context
   const recent = sessionHistory.slice(-3);
@@ -308,17 +332,17 @@ export function orderAutoplayCandidates(
     );
 
     const continuityScore = genreScore * 0.6 + durationPacing * 0.25 + artistBonus * 0.15;
-    return { candidate: cand, continuityScore, genreScore };
+    return { candidate: cand, continuityScore, genreScore, rank: continuityScore + MOMENT_NUDGE * momentScore(cand, moment) };
   });
 
   // Separate into High-Affinity (>= 0.70 continuity) and Exploratory pools
   const highAffinity = scored
     .filter((s) => s.continuityScore >= 0.65)
-    .sort((a, b) => b.continuityScore - a.continuityScore);
+    .sort((a, b) => b.rank - a.rank);
 
   const exploratory = scored
     .filter((s) => s.continuityScore < 0.65 && s.genreScore >= 0.2)
-    .sort((a, b) => b.continuityScore - a.continuityScore);
+    .sort((a, b) => b.rank - a.rank);
 
   const highTarget = Math.max(1, Math.round(limit * 0.7));
   const result: Track[] = [];
@@ -375,10 +399,11 @@ const TrackInputSchema = z.object({
  * Server Function: Get Next Autoplay Tracks (Infinity Queue)
  */
 export const getNextAutoplayTracksServerFn = createServerFn({ method: "POST" })
-  .validator((data: { sessionHistory: z.infer<typeof TrackInputSchema>[]; limit?: number }) =>
+  .validator((data: { sessionHistory: z.infer<typeof TrackInputSchema>[]; limit?: number; tz?: string }) =>
     z.object({
       sessionHistory: z.array(TrackInputSchema),
       limit: z.number().optional().default(10),
+      tz: z.string().max(64).optional(),
     }).parse(data)
   )
   .handler(async ({ data }): Promise<Track[]> => {
@@ -436,8 +461,29 @@ export const getNextAutoplayTracksServerFn = createServerFn({ method: "POST" })
       return true;
     });
 
-    // Step 3: Apply Contextual Continuity Ordering
-    return orderAutoplayCandidates(unplayedCandidates, history, limit);
+    // Step 3: Apply Contextual Continuity Ordering, nudged toward the signed-in listener's current moment
+    // (guests, and any failure along the way, get the plain ordering).
+    let moment: MomentPrior | undefined;
+    try {
+      const { getSessionUser } = await import("./auth/verify.server");
+      const user = await getSessionUser();
+      if (user?.id) {
+        const [{ getSql }, { createTasteStore }, { globalOf }, { isValidTimeZone }] = await Promise.all([
+          import("./db"),
+          import("../server/api-v1/taste-store.ts"),
+          import("./taste/model.ts"),
+          import("./taste/slots.ts"),
+        ]);
+        const tz = isValidTimeZone(data.tz) ? data.tz : undefined;
+        const taste = await createTasteStore(await getSql()).ensureFresh(user.id, tz);
+        if (taste.summary.plays > 0) {
+          moment = { profile: { global: globalOf(taste.slots), slots: taste.slots }, now: Date.now(), tz: tz ?? taste.tz ?? undefined };
+        }
+      }
+    } catch {
+      // guest or taste unavailable: unchanged ordering
+    }
+    return orderAutoplayCandidates(unplayedCandidates, history, limit, moment);
   });
 
 // -----------------------------------------------------------------------------
@@ -448,7 +494,7 @@ export const getNextAutoplayTracksServerFn = createServerFn({ method: "POST" })
  * Builds an endless cohesive radio queue seeded from a single selected track.
  * Enforces variety: No more than 2 tracks from the same artist within any 10-song window.
  */
-export function buildTrackRadio(seed: Track, candidatePool: Track[], limit: number = 25): Track[] {
+export function buildTrackRadio(seed: Track, candidatePool: Track[], limit: number = 25, moment?: MomentPrior): Track[] {
   const result: Track[] = [seed];
   const pool = candidatePool.filter((t) => t.id !== seed.id);
 
@@ -465,6 +511,11 @@ export function buildTrackRadio(seed: Track, candidatePool: Track[], limit: numb
 
     scoreA += getGenreCompatibility(a.genre, seedGenre) * 3.0;
     scoreB += getGenreCompatibility(b.genre, seedGenre) * 3.0;
+
+    if (moment) {
+      scoreA += momentScore(a, moment);
+      scoreB += momentScore(b, moment);
+    }
 
     return scoreB - scoreA;
   });

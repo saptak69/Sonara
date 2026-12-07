@@ -7,6 +7,7 @@ import {
   buildTrackRadio,
   type SessionContext,
 } from "./recommendation-engine.ts";
+import { buildSlots, globalOf } from "./taste/model.ts";
 import type { Track } from "./types.ts";
 
 const makeTrack = (id: string, artist: string, genre: string, duration = 200, album?: string): Track => ({
@@ -189,5 +190,46 @@ describe("4. Instant Track Radio Algorithm", () => {
         );
       }
     }
+  });
+});
+
+describe("5. Moment-aware ordering (optional slot profile)", () => {
+  const NOW = Date.parse("2026-12-07T09:00:00Z"); // Monday morning UTC
+  const NIGHT = Date.parse("2026-12-05T23:30:00Z"); // Saturday night UTC
+  const WEEK = 7 * 24 * 3600_000;
+  const events = (genre: string, base: number, n = 12) =>
+    Array.from({ length: n }, (_, i) => ({ at: base - i * WEEK, genre, artist: `${genre}-${i % 3}`, completion: 1 }));
+  const slots = buildSlots([...events("rock", NOW), ...events("chill", NIGHT)], "UTC", NOW);
+  const profile = { global: globalOf(slots), slots };
+
+  test("without a moment, ordering is exactly as before", () => {
+    const cands = [makeTrack("c1", "X", "pop"), makeTrack("c2", "Y", "rock"), makeTrack("c3", "Z", "chill")];
+    const history = [makeTrack("h1", "H", "pop")];
+    assert.deepEqual(orderAutoplayCandidates(cands, history, 3).map((t) => t.id), orderAutoplayCandidates(cands, history, 3, undefined).map((t) => t.id));
+    assert.deepEqual(orderAutoplayCandidates(cands, [], 2).map((t) => t.id), ["c1", "c2"]);
+  });
+
+  test("with no session history the moment decides the order", () => {
+    const cands = [makeTrack("c1", "X", "pop"), makeTrack("c2", "Y", "chill"), makeTrack("c3", "Z", "rock")];
+    assert.equal(orderAutoplayCandidates(cands, [], 3, { profile, now: NOW, tz: "UTC" })[0].id, "c3");
+    assert.equal(orderAutoplayCandidates(cands, [], 3, { profile, now: NIGHT + 1000, tz: "UTC" })[0].id, "c2");
+  });
+
+  test("with history, equally continuous candidates are ordered by the moment", () => {
+    const history = [makeTrack("h1", "H", "pop")];
+    const cands = [makeTrack("c1", "X", "pop"), makeTrack("c2", "Y", "pop")];
+    // identical genre/duration => equal continuity; c2's artist is one the listener loves at this moment
+    cands[1] = makeTrack("c2", "rock-0", "pop");
+    assert.equal(orderAutoplayCandidates(cands, history, 2)[0].id, "c1");
+    assert.equal(orderAutoplayCandidates(cands, history, 2, { profile, now: NOW, tz: "UTC" })[0].id, "c2");
+  });
+
+  test("radio pool order nudges toward the moment but never drops tracks", () => {
+    const seed = makeTrack("seed", "S", "pop");
+    const pool = [makeTrack("a", "A", "pop"), makeTrack("b", "B", "pop"), makeTrack("c", "C", "pop")];
+    const plain = buildTrackRadio(seed, pool, 4).map((t) => t.id);
+    const nudged = buildTrackRadio(seed, pool, 4, { profile, now: NOW, tz: "UTC" }).map((t) => t.id);
+    assert.deepEqual([...nudged].sort(), [...plain].sort());
+    assert.equal(nudged[0], "seed");
   });
 });

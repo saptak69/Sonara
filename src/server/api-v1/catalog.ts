@@ -2,6 +2,18 @@ import { z } from "zod";
 import { resolvePlayableUrl } from "../../components/player/engine/playable-url.ts";
 import { GENRES } from "../../lib/genres.ts";
 import type { Track } from "../../lib/types.ts";
+import type { SessionLookup } from "./auth.ts";
+import {
+  DEFAULT_MOMENTS,
+  dedupeTracks,
+  isThinSlot,
+  momentFor,
+  momentShelf,
+  rankForMoment,
+  topMomentGenre,
+  type MomentContext,
+  type MomentDeps,
+} from "./moment.ts";
 import { json } from "./respond.ts";
 
 /**
@@ -138,7 +150,12 @@ const RadioBody = z.object({
   limit: z.number().int().min(1).max(50).default(20),
 });
 
-export async function handleRadio(request: Request, deps: CatalogDeps): Promise<Response> {
+export async function handleRadio(
+  request: Request,
+  deps: CatalogDeps,
+  lookup?: SessionLookup,
+  moment?: MomentDeps,
+): Promise<Response> {
   let raw: unknown;
   try {
     const text = await request.text();
@@ -150,7 +167,10 @@ export async function handleRadio(request: Request, deps: CatalogDeps): Promise<
   const parsed = RadioBody.safeParse(raw);
   if (!parsed.success) return bad("invalid_body");
   try {
-    return json({ tracks: await deps.radio(parsed.data) });
+    // Signed-in listeners get the radio nudged toward the current moment; the provider order still counts.
+    const [tracks, ctx] = await Promise.all([deps.radio(parsed.data), momentFor(request, lookup, moment)]);
+    if (!ctx) return json({ tracks });
+    return json({ tracks: rankForMoment(tracks, ctx.taste, ctx.now, ctx.tz, 0.3) });
   } catch (e) {
     fail("radio", e);
     return json({ tracks: [], degraded: true });
@@ -194,7 +214,17 @@ export async function handleExplore(request: Request, deps: CatalogDeps): Promis
   }
 }
 
-export async function handleHome(_request: Request, deps: CatalogDeps): Promise<Response> {
+/**
+ * Public. A request without a valid bearer token gets today's response unchanged. A signed-in
+ * request (with `moment` deps) also gets a first shelf tuned to the current moment; `?tz=` is the
+ * listener's IANA zone (ignored when invalid). No AI call is made here, ever.
+ */
+export async function handleHome(
+  request: Request,
+  deps: CatalogDeps,
+  lookup?: SessionLookup,
+  moment?: MomentDeps,
+): Promise<Response> {
   let degraded = false;
   const attempt = async (name: string, run: () => Promise<Track[]>): Promise<Track[]> => {
     try {
@@ -209,12 +239,17 @@ export async function handleHome(_request: Request, deps: CatalogDeps): Promise<
   };
 
   const legacy = deps.legacyEnabled();
-  const [independent, saavn] = await Promise.all([
+  const [independent, saavn, ctx] = await Promise.all([
     attempt("trending", () => deps.trending(20)),
     legacy ? attempt("legacy trending", () => deps.legacyTrending(20)) : Promise.resolve([] as Track[]),
+    momentFor(request, lookup, moment),
   ]);
 
   const shelves: Shelf[] = [];
+  if (ctx) {
+    const shelf = await buildMomentShelf(ctx, deps, [...independent, ...saavn]);
+    if (shelf) shelves.push(shelf);
+  }
   if (independent.length) shelves.push({ id: "trending-independent", title: "Trending from independent artists", kind: "tracks", items: independent });
   if (saavn.length) shelves.push({ id: "trending-saavn", title: "Popular right now", kind: "tracks", items: saavn });
   // Pointer only: the mix is built from the listener's recents, so the app asks for it separately.
@@ -231,4 +266,39 @@ export async function handleHome(_request: Request, deps: CatalogDeps): Promise<
     items: GENRES.map((g) => ({ id: g.slug, title: g.label, subtitle: g.hint, artwork: g.image ?? null, genre: g.api })),
   });
   return json(degraded ? { shelves, degraded: true } : { shelves });
+}
+
+/** Never throws and never marks the response degraded: the moment shelf is a bonus on top of Home. */
+async function buildMomentShelf(ctx: MomentContext, deps: CatalogDeps, base: Track[]): Promise<Shelf | null> {
+  const quiet = async (name: string, run: () => Promise<Track[]>): Promise<Track[]> => {
+    try {
+      return await run();
+    } catch (e) {
+      fail(`home moment ${name}`, e);
+      return [];
+    }
+  };
+  try {
+    const { taste, slot, now, tz } = ctx;
+    const hasHistory = taste.summary.plays > 0;
+    const part = slot.split("-")[1] as keyof typeof DEFAULT_MOMENTS;
+
+    // Cold start: a time-of-day default genre, then AI-suggested search seeds when the stored profile has them.
+    // Known listener: the genre they favour at this moment.
+    const genre = hasHistory ? topMomentGenre(taste, slot) : DEFAULT_MOMENTS[part].genre;
+    const seeds = !hasHistory || isThinSlot(taste, slot) ? (taste.ai?.seeds ?? []).slice(0, 2) : [];
+    const [byGenre, ...bySeed] = await Promise.all([
+      genre ? quiet("genre", () => deps.trending(20, genre)) : Promise.resolve([] as Track[]),
+      ...seeds.map((q) => quiet("seed", () => deps.search(q, 8))),
+    ]);
+
+    const pool = dedupeTracks([...byGenre, ...base, ...bySeed.flat()]);
+    // Without history there is nothing to rank by: the time-of-day defaults lead, in provider order.
+    const ranked = hasHistory ? rankForMoment(pool, taste, now, tz) : pool;
+    if (!ranked.length) return null;
+    return momentShelf(slot, ranked, taste.ai, hasHistory) as unknown as Shelf;
+  } catch (e) {
+    fail("home moment shelf", e);
+    return null;
+  }
 }

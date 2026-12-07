@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Track } from "../../lib/types.ts";
 import { requireUser, type SessionLookup } from "./auth.ts";
 import { LibrarySettingsSchema, TrackSchema } from "./contracts.ts";
+import { momentFor, rankForMoment, type MomentDeps } from "./moment.ts";
 import { json } from "./respond.ts";
 
 /**
@@ -218,12 +219,20 @@ export async function handlePutSettings(request: Request, deps: LibraryDeps, loo
   return json({ settings: await deps.saveSettings(r.userId, r.data) });
 }
 
-export async function handleWeeklyMix(request: Request, deps: LibraryDeps, lookup?: SessionLookup): Promise<Response> {
+export async function handleWeeklyMix(
+  request: Request,
+  deps: LibraryDeps,
+  lookup?: SessionLookup,
+  moment?: MomentDeps,
+): Promise<Response> {
   const userId = await requireUser(request, lookup);
   try {
     const seeds = await deps.recentSeeds(userId);
     if (!seeds.length) return json({ tracks: [] });
-    return json({ tracks: await deps.weeklyMix(seeds) });
+    const mix = await deps.weeklyMix(seeds);
+    // Same moment ranking as Home (optional `?tz=`); any trouble leaves the mix as built.
+    const ctx = await momentFor(request, lookup, moment);
+    return json({ tracks: ctx ? rankForMoment(mix, ctx.taste, ctx.now, ctx.tz, 0.05) : mix });
   } catch (e) {
     console.error("[api-v1] weekly mix failed", e);
     return json({ tracks: [], degraded: true });

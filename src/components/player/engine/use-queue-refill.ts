@@ -29,7 +29,7 @@ export function useQueueRefill() {
       // Oldest first, so the server reads the last entry as the song playing now.
       const history = recents.length ? recents.slice(0, 5).reverse() : [current];
       void import("@/lib/recommendation-engine").then(({ getNextAutoplayTracksServerFn }) => {
-        void getNextAutoplayTracksServerFn({ data: { sessionHistory: history, limit: 10 } })
+        void getNextAutoplayTracksServerFn({ data: { sessionHistory: history, limit: 10, tz: Intl.DateTimeFormat().resolvedOptions().timeZone } })
           .then((tracks) => {
             if (tracks?.length) usePlayer.getState().appendQueue(tracks);
           })

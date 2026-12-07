@@ -346,3 +346,155 @@ test("two different routes share one limiter budget; thrown Responses pass throu
   const thrown = await guardedRoute(r(), fresh, async () => { throw new Response("no", { status: 401 }); });
   assert.equal(thrown.status, 401);
 });
+
+// ── Moment-aware Home (optional auth) ─────────────────────────────────────────
+
+import { buildSlots, type PlayEvent } from "../../lib/taste/model.ts";
+import type { SessionLookup } from "./auth.ts";
+import { DEFAULT_MOMENTS, type MomentDeps } from "./moment.ts";
+import { summarize, type TasteRow } from "./taste-store.ts";
+
+const MON_9Z = Date.parse("2026-12-07T09:00:00Z"); // weekday-morning in UTC
+const WEEK_MS = 7 * 24 * 3600_000;
+const homeLookup: SessionLookup = async (t) => (t === "good" ? { id: "u1", email: null, name: null, image: null } : null);
+const authed = { authorization: "Bearer good" };
+
+function tasteFor(events: PlayEvent[]): TasteRow {
+  const slots = buildSlots(events, "UTC", MON_9Z);
+  return { userId: "u1", tz: "UTC", slots, summary: summarize(slots), ai: null, updatedAt: MON_9Z, aiUpdatedAt: null, aiAttemptedAt: null, resetAt: null };
+}
+const rockMornings = (n: number): PlayEvent[] => Array.from({ length: n }, (_, i) => ({ at: MON_9Z - i * WEEK_MS, genre: "Rock", artist: `r${i % 3}`, completion: 1 }));
+const momentDeps = (taste: TasteRow | (() => Promise<TasteRow>), seen: unknown[] = []): MomentDeps => ({
+  ensureTaste: async (u, tz) => (seen.push([u, tz]), typeof taste === "function" ? taste() : taste),
+  now: () => MON_9Z,
+});
+const homeShelves = async (res: Response) => ((await res.json()) as { shelves: { id: string; title: string; kind: string; items: Track[]; reason?: string; slot?: string }[]; degraded?: boolean });
+
+test("home: unauthenticated output is identical to today's, whatever else is on the request", async () => {
+  const d = deps({ legacyEnabled: () => true, trending: async () => [mk("a1"), mk("a2")], legacyTrending: async () => [mk("s1")] });
+  const baseline = await (await handleHome(req("/api/v1/home"), d)).json();
+  const throwing: MomentDeps = { ensureTaste: async () => { throw new Error("must not be called"); }, now: () => MON_9Z };
+  for (const r of [
+    req("/api/v1/home"),
+    req("/api/v1/home?tz=Asia/Kolkata"),
+    req("/api/v1/home", { headers: { authorization: "Bearer nope" } }),
+    req("/api/v1/home", { headers: { authorization: "garbage" } }),
+  ]) {
+    assert.deepEqual(await (await handleHome(r, d, homeLookup, throwing)).json(), baseline);
+  }
+  assert.deepEqual(
+    (baseline as { shelves: { id: string }[] }).shelves.map((s) => s.id),
+    ["trending-independent", "trending-saavn", "weekly-mix", "genres"],
+  );
+});
+
+test("home: zero history still gets a non-empty time-of-day default shelf first", async () => {
+  const asked: unknown[] = [];
+  const res = await handleHome(
+    req("/api/v1/home?tz=UTC", { headers: authed }),
+    deps({ trending: async (_n, genre) => (asked.push(genre), genre ? [mk(`g-${genre}`, { genre })] : [mk("t1")]) }),
+    homeLookup,
+    momentDeps(tasteFor([])),
+  );
+  const body = await homeShelves(res);
+  assert.equal(body.shelves[0].id, "for-this-moment");
+  assert.ok(body.shelves[0].items.length > 0);
+  assert.equal(body.shelves[0].title, DEFAULT_MOMENTS.morning.title);
+  assert.equal(body.shelves[0].reason, DEFAULT_MOMENTS.morning.reason);
+  assert.equal(body.shelves[0].slot, "weekday-morning");
+  assert.ok(asked.includes(DEFAULT_MOMENTS.morning.genre));
+  assert.equal(body.shelves[0].items[0].id, `g-${DEFAULT_MOMENTS.morning.genre}`);
+  assert.equal(body.degraded, undefined);
+  assert.ok(body.shelves.some((s) => s.id === "genres"));
+});
+
+test("home: history in only one other slot still yields a non-empty, ranked moment shelf", async () => {
+  const nightOnly: PlayEvent[] = Array.from({ length: 15 }, (_, i) => ({ at: Date.parse("2026-12-05T23:30:00Z") - i * WEEK_MS, genre: "Chill", artist: `c${i % 3}`, completion: 1 }));
+  const res = await handleHome(
+    req("/api/v1/home?tz=UTC", { headers: authed }),
+    deps({ trending: async (_n, genre) => (genre === "Lo-Fi" ? [mk("lofi", { genre: "Lo-Fi" })] : [mk("p1", { genre: "Pop" }), mk("p2", { genre: "Chill", artist: "Z" })]) }),
+    homeLookup,
+    momentDeps(tasteFor(nightOnly)),
+  );
+  const first = (await homeShelves(res)).shelves[0];
+  assert.equal(first.id, "for-this-moment");
+  assert.ok(first.items.length > 0);
+  assert.equal(first.items[0].id, "p2", "the genre the listener loves (at another time) still leads the global ranking");
+});
+
+test("home: a loved genre leads at its slot and not at another", async () => {
+  const taste = tasteFor([...rockMornings(12), ...Array.from({ length: 12 }, (_, i) => ({ at: Date.parse("2026-12-05T23:30:00Z") - i * WEEK_MS, genre: "Chill", artist: `c${i % 3}`, completion: 1 }))]);
+  const d = deps({ trending: async () => [mk("pop", { genre: "Pop", artist: "A1" }), mk("chill", { genre: "Chill", artist: "A2" }), mk("rock", { genre: "Rock", artist: "A3" })] });
+  const morning = await homeShelves(await handleHome(req("/api/v1/home?tz=UTC", { headers: authed }), d, homeLookup, momentDeps(taste)));
+  assert.equal(morning.shelves[0].items[0].id, "rock");
+  const night = await homeShelves(
+    await handleHome(req("/api/v1/home?tz=UTC", { headers: authed }), d, homeLookup, { ...momentDeps(taste), now: () => Date.parse("2026-12-05T23:40:00Z") }),
+  );
+  assert.equal(night.shelves[0].items[0].id, "chill");
+  assert.equal(night.shelves[0].slot, "weekend-night");
+});
+
+test("home: max 2 per artist in the first 10 of the moment shelf", async () => {
+  const flood = Array.from({ length: 12 }, (_, i) => mk(`f${i}`, { genre: "Rock", artist: "Flood" }));
+  const others = Array.from({ length: 10 }, (_, i) => mk(`o${i}`, { genre: "Pop", artist: `Other${i}` }));
+  const body = await homeShelves(
+    await handleHome(req("/api/v1/home?tz=UTC", { headers: authed }), deps({ trending: async () => [...flood, ...others] }), homeLookup, momentDeps(tasteFor(rockMornings(12)))),
+  );
+  assert.ok(body.shelves[0].items.slice(0, 10).filter((t) => t.artist === "Flood").length <= 2);
+});
+
+test("home: an invalid tz is ignored (UTC fallback), a valid one is passed through", async () => {
+  const seen: unknown[] = [];
+  const d = deps({ trending: async () => [mk("a")] });
+  const bad = await handleHome(req("/api/v1/home?tz=Nope/Zone", { headers: authed }), d, homeLookup, momentDeps(tasteFor([]), seen));
+  assert.equal(bad.status, 200);
+  assert.equal((await homeShelves(bad)).shelves[0].slot, "weekday-morning");
+  await handleHome(req("/api/v1/home?tz=Asia/Kolkata", { headers: authed }), d, homeLookup, momentDeps(tasteFor([]), seen));
+  assert.deepEqual(seen, [["u1", undefined], ["u1", "Asia/Kolkata"]]);
+});
+
+test("home: a failing taste lookup leaves Home exactly as for a guest", async () => {
+  const d = deps({ trending: async () => [mk("a")] });
+  const guest = await (await handleHome(req("/api/v1/home"), d)).json();
+  const res = await silently(() => handleHome(req("/api/v1/home", { headers: authed }), d, homeLookup, momentDeps(async () => { throw new Error("db"); })));
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), guest);
+});
+
+test("home: moment shelf provider failures never mark Home degraded or drop the other shelves", async () => {
+  const ok = [mk("a")];
+  let calls = 0;
+  const d = deps({ trending: async (_n, genre) => (genre ? Promise.reject(new Error("genre down")) : (calls++, ok)) });
+  const body = await homeShelves(await silently(() => handleHome(req("/api/v1/home", { headers: authed }), d, homeLookup, momentDeps(tasteFor([])))));
+  assert.equal(body.degraded, undefined);
+  assert.equal(body.shelves[0].id, "for-this-moment"); // falls back to the plain trending pool
+  assert.ok(body.shelves.some((s) => s.id === "trending-independent"));
+});
+
+test("home: no providers at all means no empty moment shelf", async () => {
+  const body = await homeShelves(await silently(() => handleHome(req("/api/v1/home", { headers: authed }), deps({ trending: async () => [] }), homeLookup, momentDeps(tasteFor([])))));
+  assert.ok(!body.shelves.some((s) => s.id === "for-this-moment"));
+  assert.equal(body.degraded, true);
+});
+
+test("home: AI seeds help a thin slot (cold start), and AI titles are used", async () => {
+  const taste = { ...tasteFor([]), ai: { profile: "Loves guitars", shelves: { "weekday-morning": "Monday commute" } as never, seeds: ["indie rock", "surf"] } };
+  const searched: string[] = [];
+  const body = await homeShelves(
+    await handleHome(req("/api/v1/home?tz=UTC", { headers: authed }), deps({ trending: async () => [mk("t")], search: async (q) => (searched.push(q), [mk(`s-${q}`)]) }), homeLookup, momentDeps(taste)),
+  );
+  assert.deepEqual(searched, ["indie rock", "surf"]);
+  assert.equal(body.shelves[0].title, "Monday commute");
+  assert.ok(body.shelves[0].items.some((t) => t.id === "s-indie rock"));
+});
+
+test("radio: unauthenticated is unchanged; signed-in is re-ranked for the moment without losing tracks", async () => {
+  const list = [mk("p", { genre: "Pop", artist: "A" }), mk("r", { genre: "Rock", artist: "B" })];
+  const d = deps({ radio: async () => list });
+  const post = (headers: Record<string, string> = {}) =>
+    req("/api/v1/radio?tz=UTC", { method: "POST", headers, body: JSON.stringify({ seed: { id: "s", title: "t", artist: "a" } }) });
+  assert.deepEqual(((await (await handleRadio(post(), d, homeLookup, momentDeps(tasteFor(rockMornings(12))))).json()) as { tracks: Track[] }).tracks.map((t) => t.id), ["p", "r"]);
+  const ranked = ((await (await handleRadio(post(authed), d, homeLookup, momentDeps(tasteFor(rockMornings(12))))).json()) as { tracks: Track[] }).tracks;
+  assert.deepEqual(ranked.map((t) => t.id).sort(), ["p", "r"]);
+  assert.equal(ranked[0].id, "r");
+});

@@ -1,6 +1,7 @@
 import type { Track } from "../../lib/types.ts";
 import { legacySourcesEnabled } from "../../lib/music/providers.ts";
 import type { CatalogDeps, Lyrics } from "./catalog.ts";
+import type { MomentDeps } from "./moment.ts";
 
 /**
  * Real services for the catalog handlers. Imports are lazy so the pure handlers
@@ -45,5 +46,13 @@ export const catalogDeps: CatalogDeps = {
   async lyrics(title, artist, duration) {
     const { fetchLyricsServerFn } = await import("../../lib/music-api.ts");
     return (await fetchLyricsServerFn({ data: { title, artist, duration } })) as Lyrics | null;
+  },
+};
+
+/** Taste lookup for the moment-aware routes (Home, weekly mix, radio). Lazy for the same reason as above. */
+export const momentDeps: MomentDeps = {
+  async ensureTaste(userId, tz) {
+    const [{ getSql }, { createTasteStore }] = await Promise.all([import("../../lib/db.ts"), import("./taste-store.ts")]);
+    return createTasteStore(await getSql()).ensureFresh(userId, tz);
   },
 };
