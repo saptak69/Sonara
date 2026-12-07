@@ -6,7 +6,7 @@
 
 export type GeminiClient = { generateJson(prompt: string, signal: AbortSignal): Promise<unknown> };
 
-export const DEFAULT_GEMINI_MODEL = "gemini-2.0-flash";
+export const DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite";
 const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models";
 const MODEL_NAME = /^[A-Za-z0-9._-]{1,60}$/;
 
